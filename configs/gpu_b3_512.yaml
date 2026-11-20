@@ -1,0 +1,45 @@
+model:
+  backbone: "efficientnet_b3"           # timm identifier (pretrained)
+  num_classes: 5                        # ICDR grades 0-4
+  pretrained: true                      # ImageNet initialization
+  dropout_rate: 0.30
+  image_size: [512, 512]                # 512x512 spatial resolution read at native cache resolution
+
+training:
+  seed: 42                              # Fixed seed for reproducibility
+  epochs: 25
+  batch_size: 12
+  num_workers: 2                        # T4 Colab DataLoader workers
+  use_weighted_sampler: false           # Class-weighted loss only (no double-weighting)
+  mixed_precision: true                 # torch.amp (AMP enabled for T4)
+  gradient_clip_val: 1.0                # Max gradient norm clipping
+  early_stopping_patience: 8            # Early stopping patience on VAL QWK
+  save_dir: "models/checkpoints/gpu_b3_512"
+
+optimizer:
+  name: "AdamW"
+  learning_rate: 0.0002
+  weight_decay: 0.01
+
+scheduler:
+  name: "CosineAnnealingLR"
+  T_max: 24                             # 25 total - 1 warmup
+  eta_min: 0.000001
+  warmup_epochs: 1
+
+loss:
+  categorical_loss: "cross_entropy"     # Class-weighted cross entropy
+  class_weighting: "effective_samples"  # Effective number of samples weighting
+  beta: 0.999
+  ordinal_loss_weight: 0.50             # Weight lambda for ordinal head
+  focal_gamma: 2.0
+
+augmentation:
+  type: "basic"                         # Basic augmentation: flips, rotations, mild brightness/contrast
+  basic_only: true
+
+logging:
+  logger_type: "file"
+  log_dir: "logs/training"
+  project_name: "retinaguard-dr-training"
+  experiment_name: "gpu_b3_512"

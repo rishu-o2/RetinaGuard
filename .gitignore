@@ -60,3 +60,7 @@ Thumbs.db
 # Transient test reports
 /reports/
 
+# Colab packages & distribution zips
+dist_colab/
+*.zip
+

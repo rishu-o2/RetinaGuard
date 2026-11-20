@@ -80,6 +80,7 @@ class APTOSDataset(Dataset):
         augment: bool | None = None,
         use_ben_graham: bool = False,
         image_size: int | tuple[int, int] | list[int] | None = None,
+        basic_only: bool = False,
     ):
         self.manifest_path = Path(manifest_path)
         self.cache_dir = Path(cache_dir)
@@ -118,7 +119,7 @@ class APTOSDataset(Dataset):
 
         # Augmentation setup (active for train split by default)
         self.augment = (self.split == "train") if augment is None else augment
-        self.augmentor = FundusClinicalAugmentor() if self.augment else None
+        self.augmentor = FundusClinicalAugmentor(basic_only=basic_only) if self.augment else None
 
     def __len__(self) -> int:
         return len(self.records)

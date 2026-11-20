@@ -73,8 +73,7 @@ def _parse_args() -> argparse.Namespace:
         "--version",
         type=str,
         default="v1",
-        choices=["v1", "v2"],
-        help="Model version tag (v1 or v2). Controls artifact names.",
+        help="Model version tag (e.g. v1, v2, v3). Controls artifact names.",
     )
     parser.add_argument(
         "--out-dir",
@@ -144,12 +143,23 @@ print()
 # ===========================================================================
 print("[LOAD] Loading checkpoint ...")
 ckpt = torch.load(CHECKPOINT, map_location="cpu", weights_only=False)
-model = EfficientNetDRDualHead(backbone_name="efficientnet_b0", pretrained=False)
+fc_features = ckpt["model_state_dict"]["fc_categorical.weight"].shape[1]
+if fc_features == 1536:
+    backbone_name = "efficientnet_b3"
+    IMAGE_SIZE = [512, 512]
+elif fc_features == 1280:
+    backbone_name = "efficientnet_b0"
+    IMAGE_SIZE = [256, 256]
+else:
+    backbone_name = "efficientnet_b0"
+    IMAGE_SIZE = [256, 256]
+
+model = EfficientNetDRDualHead(backbone_name=backbone_name, pretrained=False)
 model.load_state_dict(ckpt["model_state_dict"])
 model.eval()
 best_epoch = ckpt.get("epoch", "?")
 best_qwk = ckpt.get("best_qwk", "?")
-print(f"       epoch={best_epoch}  best_qwk={best_qwk}")
+print(f"       backbone={backbone_name}  image_size={IMAGE_SIZE}  epoch={best_epoch}  best_qwk={best_qwk}")
 
 
 # ===========================================================================
@@ -819,7 +829,12 @@ new_entry = {
     "checkpoint_path": str(CHECKPOINT.relative_to(REPO_ROOT).as_posix()),
     "onnx_path": onnx_path_str,
     "onnx_sha256": onnx_sha256,
-    "config_path": f"configs/{'baseline_cpu_b0_256' if VERSION == 'v1' else 'robust_cpu_b0_256'}.yaml",
+    "config_path": (
+        "configs/baseline_cpu_b0_256.yaml" if VERSION == "v1"
+        else ("configs/robust_cpu_b0_256.yaml" if VERSION == "v2"
+        else ("configs/gpu_b3_512.yaml" if backbone_name == "efficientnet_b3" and IMAGE_SIZE[0] == 512
+        else f"configs/{VERSION}.yaml"))
+    ),
     "image_size": IMAGE_SIZE,
     "temperature": round(T_star, 6),
     "ece_before": round(ece_before, 6),

@@ -75,10 +75,15 @@ export async function runOfflineInference(
   inputTensorData: Float32Array,
   metadataConfig: ModelMetadataConfig,
   patientContext: PatientContextInput,
-  targetSize: number = 256
+  targetSize?: number
 ): Promise<OfflineInferenceOutput> {
+  const effectiveSize =
+    targetSize ??
+    (metadataConfig?.image_size && metadataConfig.image_size.length > 0
+      ? metadataConfig.image_size[0]
+      : 256);
   const inputName = session.inputNames[0];
-  const tensor = new ort.Tensor("float32", inputTensorData, [1, 3, targetSize, targetSize]);
+  const tensor = new ort.Tensor("float32", inputTensorData, [1, 3, effectiveSize, effectiveSize]);
 
   const feeds: Record<string, ort.Tensor> = {};
   feeds[inputName] = tensor;

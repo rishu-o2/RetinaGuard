@@ -57,8 +57,10 @@ class FundusCameraAugmentor:
         # Illumination / Vignetting
         p_vignetting: float = 0.4,
         vignette_falloff_range: Tuple[float, float] = (0.20, 0.45),
+        basic_only: bool = False,
         seed: int | None = None,
     ):
+        self.basic_only = basic_only
         self.p_hflip = p_hflip
         self.p_vflip = p_vflip
         self.p_rotate = p_rotate
@@ -204,6 +206,8 @@ class FundusCameraAugmentor:
         out = self.apply_flip(out)
         out = self.apply_rotation(out)
         out = self.apply_brightness_contrast(out)
+        if self.basic_only:
+            return out
         out = self.apply_gamma(out)
         out = self.apply_hue_saturation(out)
         out = self.apply_white_balance(out)

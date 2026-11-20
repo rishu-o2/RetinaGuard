@@ -15,6 +15,7 @@ RULES:
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import sys
@@ -39,6 +40,16 @@ from retinaguard_ml.models.efficientnet import EfficientNetDRDualHead
 from retinaguard_ml.evaluate import evaluate_cohort
 
 # ===========================================================================
+# Argument Parsing (Generalised for any two versions, default v1 vs v2)
+# ===========================================================================
+parser = argparse.ArgumentParser(description="Operating-point-free comparison between two model versions.")
+parser.add_argument("--vA", default="v1", help="First model version tag (default: v1)")
+parser.add_argument("--vB", default="v2", help="Second model version tag (default: v2)")
+args, _ = parser.parse_known_args()
+vA_tag = args.vA
+vB_tag = args.vB
+
+# ===========================================================================
 # Paths
 # ===========================================================================
 MANIFEST       = REPO_ROOT / "data" / "processed" / "splits_v2.csv"
@@ -51,10 +62,9 @@ IDRID_RAW_TE   = REPO_ROOT / "data" / "raw" / "idrid_download" / "B. Disease Gra
 IDRID_GT_TR    = REPO_ROOT / "data" / "raw" / "idrid_download" / "B. Disease Grading" / "2. Groundtruths" / "a. IDRiD_Disease Grading_Training Labels.csv"
 IDRID_GT_TE    = REPO_ROOT / "data" / "raw" / "idrid_download" / "B. Disease Grading" / "2. Groundtruths" / "b. IDRiD_Disease Grading_Testing Labels.csv"
 REGISTRY       = REPO_ROOT / "models" / "registry.json"
-COMPARE_OUT    = REPO_ROOT / "ml" / "evaluation" / "comparison_v1_v2"
+COMPARE_OUT    = REPO_ROOT / "ml" / "evaluation" / f"comparison_{vA_tag}_{vB_tag}"
 QG_CACHE_PATH  = REPO_ROOT / "data" / "processed" / "idrid_qg_ood_cache.json"
 
-IMAGE_SIZE     = [256, 256]
 BATCH_SIZE     = 32
 N_BOOTSTRAP    = 1000
 BOOTSTRAP_SEED = 42
@@ -72,26 +82,30 @@ def _load_registry_entry(version_tag: str) -> dict:
             return entry
     raise ValueError(f"No registry entry found for {version_tag}")
 
-def _load_model(entry: dict) -> tuple[EfficientNetDRDualHead, float]:
+def _load_model(entry: dict) -> tuple[EfficientNetDRDualHead, float, list[int]]:
     ckpt_path = REPO_ROOT / entry["checkpoint_path"]
     temp = float(entry.get("temperature", 1.0))
+    img_size = entry.get("image_size", [256, 256])
     ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-    m = EfficientNetDRDualHead(backbone_name="efficientnet_b0", pretrained=False)
+    fc_features = ckpt["model_state_dict"]["fc_categorical.weight"].shape[1]
+    backbone = "efficientnet_b3" if fc_features == 1536 else "efficientnet_b0"
+    m = EfficientNetDRDualHead(backbone_name=backbone, pretrained=False)
     m.load_state_dict(ckpt["model_state_dict"])
     m.eval()
-    return m, temp
+    return m, temp, img_size
 
-entry_v1 = _load_registry_entry("v1")
-entry_v2 = _load_registry_entry("v2")
-model_v1, T_v1 = _load_model(entry_v1)
-model_v2, T_v2 = _load_model(entry_v2)
+entry_v1 = _load_registry_entry(vA_tag)
+entry_v2 = _load_registry_entry(vB_tag)
+model_v1, T_v1, size_v1 = _load_model(entry_v1)
+model_v2, T_v2, size_v2 = _load_model(entry_v2)
 
 # ===========================================================================
 # Dataset & Inference
 # ===========================================================================
 class FastDataset(TorchDataset):
-    def __init__(self, records):
+    def __init__(self, records, image_size=(256, 256)):
         self.records = records
+        self.image_size = (image_size[0], image_size[1]) if isinstance(image_size, (list, tuple)) else (256, 256)
 
     def __len__(self):
         return len(self.records)
@@ -100,13 +114,14 @@ class FastDataset(TorchDataset):
         rec = self.records[idx]
         with PILImage.open(rec["cache_path"]) as im:
             arr = np.array(im.convert("RGB"))
-        resized = cv2.resize(arr, (IMAGE_SIZE[1], IMAGE_SIZE[0]), interpolation=cv2.INTER_LINEAR)
-        norm = (resized.astype(np.float32) / 255.0 - FUNDUS_MEAN) / FUNDUS_STD
+        if arr.shape[0] != self.image_size[0] or arr.shape[1] != self.image_size[1]:
+            arr = cv2.resize(arr, (self.image_size[1], self.image_size[0]), interpolation=cv2.INTER_LINEAR)
+        norm = (arr.astype(np.float32) / 255.0 - FUNDUS_MEAN) / FUNDUS_STD
         tensor = torch.from_numpy(norm.transpose(2, 0, 1)).float()
         return tensor, rec["grade"]
 
-def run_model_inference(model: torch.nn.Module, records: list[dict], temperature: float):
-    ds = FastDataset(records)
+def run_model_inference(model: torch.nn.Module, records: list[dict], temperature: float, image_size=(256, 256)):
+    ds = FastDataset(records, image_size=image_size)
     loader = DataLoader(ds, batch_size=BATCH_SIZE, shuffle=False, num_workers=0)
     all_true, all_pred, all_probs, all_ord_probs = [], [], [], []
     with torch.no_grad():
@@ -276,16 +291,16 @@ print(f"Loaded cohorts: VAL N={len(val_records)}, IDRiD ALL N={len(idrid_all_rec
 # Run Inference
 # ===========================================================================
 print("Running inference on VAL ...")
-yt_val, yp_val_v1, ypr_val_v1, _ = run_model_inference(model_v1, val_records, T_v1)
-_,      yp_val_v2, ypr_val_v2, _ = run_model_inference(model_v2, val_records, T_v2)
+yt_val, yp_val_v1, ypr_val_v1, _ = run_model_inference(model_v1, val_records, T_v1, size_v1)
+_,      yp_val_v2, ypr_val_v2, _ = run_model_inference(model_v2, val_records, T_v2, size_v2)
 
 print("Running inference on IDRiD ALL ...")
-yt_idrid, yp_idrid_v1, ypr_idrid_v1, _ = run_model_inference(model_v1, idrid_all_records, T_v1)
-_,        yp_idrid_v2, ypr_idrid_v2, _ = run_model_inference(model_v2, idrid_all_records, T_v2)
+yt_idrid, yp_idrid_v1, ypr_idrid_v1, _ = run_model_inference(model_v1, idrid_all_records, T_v1, size_v1)
+_,        yp_idrid_v2, ypr_idrid_v2, _ = run_model_inference(model_v2, idrid_all_records, T_v2, size_v2)
 
 print("Running inference on IDRiD TEST ...")
-yt_idrid_te, yp_te_v1, ypr_te_v1, _ = run_model_inference(model_v1, idrid_test_records, T_v1)
-_,           yp_te_v2, ypr_te_v2, _ = run_model_inference(model_v2, idrid_test_records, T_v2)
+yt_idrid_te, yp_te_v1, ypr_te_v1, _ = run_model_inference(model_v1, idrid_test_records, T_v1, size_v1)
+_,           yp_te_v2, ypr_te_v2, _ = run_model_inference(model_v2, idrid_test_records, T_v2, size_v2)
 
 # ===========================================================================
 # 1. Operating-Point-Free Evaluation
@@ -539,8 +554,12 @@ full_summary = {
     },
 }
 
-out_file = COMPARE_OUT / "comparison_v1_v2.json"
+out_file = COMPARE_OUT / f"comparison_{vA_tag}_{vB_tag}.json"
 out_file.write_text(json.dumps(full_summary, indent=2), encoding="utf-8")
+if vA_tag == "v1" and vB_tag == "v2":
+    compat_file = REPO_ROOT / "ml" / "evaluation" / "comparison_v1_v2" / "comparison_v1_v2.json"
+    compat_file.parent.mkdir(parents=True, exist_ok=True)
+    compat_file.write_text(json.dumps(full_summary, indent=2), encoding="utf-8")
 print(f"\nSaved comprehensive comparison JSON -> {out_file}")
 
 # Verify active model unchanged

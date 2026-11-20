@@ -157,12 +157,19 @@ def train(
 
     # 1. Datasets and Loaders
     image_size = cfg.get("model", {}).get("image_size", None)
+    aug_cfg = cfg.get("augmentation", {})
+    basic_only = bool(
+        aug_cfg.get("basic_only", False)
+        or (str(aug_cfg.get("type", "")).lower() == "basic")
+        or cfg.get("training", {}).get("basic_augmentations_only", False)
+    )
     train_dataset = APTOSDataset(
         manifest_path=splits_path,
         cache_dir=cache_dir,
         split="train",
         augment=True,
         image_size=image_size,
+        basic_only=basic_only,
     )
     val_dataset = APTOSDataset(
         manifest_path=splits_path,
@@ -230,11 +237,24 @@ def train(
 
     total_epochs = epochs_override if epochs_override is not None else cfg.get("training", {}).get("epochs", 25)
     sched_cfg = cfg.get("scheduler", {})
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-        optimizer,
-        T_max=sched_cfg.get("T_max", total_epochs),
-        eta_min=sched_cfg.get("eta_min", 1e-6),
-    )
+    warmup_epochs = sched_cfg.get("warmup_epochs", 0)
+    eta_min = sched_cfg.get("eta_min", 1e-6)
+    if warmup_epochs > 0 and total_epochs > warmup_epochs:
+        warmup_sched = torch.optim.lr_scheduler.LinearLR(
+            optimizer, start_factor=sched_cfg.get("warmup_start_factor", 0.1), total_iters=warmup_epochs
+        )
+        cosine_sched = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, T_max=sched_cfg.get("T_max", total_epochs - warmup_epochs), eta_min=eta_min
+        )
+        scheduler = torch.optim.lr_scheduler.SequentialLR(
+            optimizer, schedulers=[warmup_sched, cosine_sched], milestones=[warmup_epochs]
+        )
+    else:
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer,
+            T_max=sched_cfg.get("T_max", total_epochs),
+            eta_min=eta_min,
+        )
 
     mixed_precision = cfg.get("training", {}).get("mixed_precision", True) and (device.type == "cuda")
     # GradScaler must receive the actual device type; passing "cuda" on a CPU
