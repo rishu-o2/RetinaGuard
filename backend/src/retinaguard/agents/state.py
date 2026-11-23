@@ -50,6 +50,7 @@ class ScreeningAgentState(TypedDict, total=False):
     # 5. Guideline Agent Output (RAG + safety validator)
     guideline_explanation: Optional[str]
     guideline_citations: list[dict[str, Any]]
+    guideline_sources: list[str]
     guideline_source_note: Optional[str]
 
     # 6. Report Summaries (English & Hindi)

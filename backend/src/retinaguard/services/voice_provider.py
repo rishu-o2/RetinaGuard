@@ -275,18 +275,23 @@ class ResilientVoiceProvider(VoiceProvider):
     def __init__(self, sarvam_provider: Optional[VoiceProvider] = None, edge_provider: Optional[VoiceProvider] = None):
         self.sarvam = sarvam_provider or SarvamVoiceProvider()
         self.edge = edge_provider or EdgeTTSVoiceProvider()
+        self.last_provider_name: str = "Browser voice"
 
     async def synthesize(self, text: str, language: str) -> bytes:
         # Tier 1: Try Sarvam if API key is configured
         if os.environ.get("SARVAM_API_KEY"):
             try:
-                return await self.sarvam.synthesize(text, language)
+                audio = await self.sarvam.synthesize(text, language)
+                self.last_provider_name = "Sarvam AI Bulbul:v3"
+                return audio
             except Exception as exc:
                 logger.warning("Sarvam TTS failed, trying Edge-TTS: %s", exc)
 
         # Tier 2: Try Edge-TTS
         try:
-            return await self.edge.synthesize(text, language)
+            audio = await self.edge.synthesize(text, language)
+            self.last_provider_name = "Edge-TTS"
+            return audio
         except Exception as exc:
             logger.warning("Edge-TTS failed, falling back to browser speech: %s", exc)
 

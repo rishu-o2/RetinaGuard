@@ -191,6 +191,9 @@ def is_locale_allowed(lang: str) -> tuple[bool, bool]:
 
     allowed_custom = os.environ.get("ALLOWED_LOCALES")
     if allowed_custom:
+        custom_clean = allowed_custom.strip().lower()
+        if custom_clean in ("all", "*"):
+            return True, True
         custom_set = {x.strip().lower() for x in allowed_custom.split(",") if x.strip()}
         if lang_clean in custom_set:
             return True, True
@@ -207,6 +210,7 @@ def get_allowed_locales() -> list[dict[str, Any]]:
     import json
     import os
     allowed_custom = os.environ.get("ALLOWED_LOCALES")
+    allow_all_custom = bool(allowed_custom and allowed_custom.strip().lower() in ("all", "*"))
     custom_set = {x.strip().lower() for x in allowed_custom.split(",") if x.strip()} if allowed_custom else set()
     allow_unreviewed = os.environ.get("ALLOW_UNREVIEWED_LOCALES", "false").lower() in ("true", "1", "yes")
     locales_dir = _find_repo_root() / "configs" / "locales"
@@ -227,7 +231,7 @@ def get_allowed_locales() -> list[dict[str, Any]]:
             )
             if reviewed:
                 results.append({"code": code, "name": name, "reviewed": True})
-            elif custom_set and code in custom_set:
+            elif allow_all_custom or (custom_set and code in custom_set):
                 results.append({"code": code, "name": name, "reviewed": False, "unreviewed": True})
             elif allow_unreviewed and code in ("en", "hi"):
                 results.append({"code": code, "name": name, "reviewed": False, "unreviewed": True})

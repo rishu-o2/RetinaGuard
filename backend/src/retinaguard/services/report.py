@@ -56,18 +56,18 @@ _REFERRAL_TEXT_HI: dict[ReferralDecision, str] = {
 }
 
 _URGENCY_TEXT_EN: dict[Urgency, str] = {
-    Urgency.ROUTINE: "Routine follow-up.",
-    Urgency.SOON: "Soon — schedule within 1-3 months.",
-    Urgency.PRIORITY: "Priority review — schedule within 2 weeks.",
-    Urgency.URGENT: "Urgent — schedule within 48 hours.",
+    Urgency.ROUTINE: "Routine follow-up — rescreen in 12 months.",
+    Urgency.SOON: "Soon — schedule within 3 months.",
+    Urgency.PRIORITY: "Priority review — schedule within 3 months.",
+    Urgency.URGENT: "Urgent — schedule specialist evaluation within 1 month.",
     Urgency.EMERGENCY: "Emergency — refer immediately to ophthalmology.",
 }
 
 _URGENCY_TEXT_HI: dict[Urgency, str] = {
-    Urgency.ROUTINE: "नियमित अनुवर्ती (फ़ॉलो-अप)।",
-    Urgency.SOON: "शीघ्र — 1-3 महीने के भीतर निर्धारित करें।",
-    Urgency.PRIORITY: "प्राथमिकता समीक्षा — 2 सप्ताह के भीतर निर्धारित करें।",
-    Urgency.URGENT: "अत्यावश्यक — 48 घंटे के भीतर निर्धारित करें।",
+    Urgency.ROUTINE: "नियमित अनुवर्ती — 12 महीने में दोबारा जांच कराएं।",
+    Urgency.SOON: "शीघ्र — 3 महीने के भीतर निर्धारित करें।",
+    Urgency.PRIORITY: "प्राथमिकता समीक्षा — 3 महीने के भीतर निर्धारित करें।",
+    Urgency.URGENT: "अत्यावश्यक — 1 महीने के भीतर निर्धारित करें।",
     Urgency.EMERGENCY: "आपातकाल — तुरंत नेत्र रोग विशेषज्ञ को रेफर करें।",
 }
 
@@ -210,6 +210,7 @@ class ReportService:
             "grade_label_en": _GRADE_LABEL_EN.get(grade_val, "Unknown") if grade_val is not None else None,
             "grade_label_hi": _GRADE_LABEL_HI.get(grade_val, "अज्ञात") if grade_val is not None else None,
             "confidence": result.confidence,
+            "p_referable": getattr(result, "p_referable", None),
             "referral": result.referral,
             "urgency": result.urgency,
             "follow_up_interval_months": result.follow_up_interval_months,

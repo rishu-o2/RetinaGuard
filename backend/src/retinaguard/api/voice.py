@@ -29,10 +29,11 @@ async def synthesize_voice(request: VoiceRequest) -> Response:
     provider = get_voice_provider()
     try:
         audio_bytes = await provider.synthesize(text=request.text, language=request.language)
+        provider_name = getattr(provider, "last_provider_name", "Server audio")
         return Response(
             content=audio_bytes,
             media_type="audio/wav",
-            headers={"Cache-Control": "no-cache"},
+            headers={"Cache-Control": "no-cache", "X-Voice-Provider": provider_name},
         )
     except NotImplementedError:
         # Browser fallback sentinel

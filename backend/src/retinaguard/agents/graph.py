@@ -87,6 +87,23 @@ def finalize_node(state: ScreeningAgentState) -> dict:
                 "note": f"Skipped: {_DEFAULT_NOTES.get(ag, 'Agent skipped')}",
             })
 
+    p_referable = None
+    if inference_out and inference_out.raw_probabilities:
+        def _get_p(probs: dict, g: int) -> float:
+            v = probs.get(g)
+            if v is not None:
+                return float(v)
+            v = probs.get(str(g))
+            if v is not None:
+                return float(v)
+            return 0.0
+
+        p_referable = float(
+            _get_p(inference_out.raw_probabilities, 2)
+            + _get_p(inference_out.raw_probabilities, 3)
+            + _get_p(inference_out.raw_probabilities, 4)
+        )
+
     screening_res = ScreeningResult(
         screening_id=uuid4(),
         patient_pseudonym_id=context.patient_pseudonym_id,
@@ -94,6 +111,7 @@ def finalize_node(state: ScreeningAgentState) -> dict:
         camera_type=metadata.camera_type,
         grade=grade,
         confidence=confidence,
+        p_referable=p_referable,
         referral=referral_enum,
         urgency=urgency_enum,
         follow_up_interval_months=interval,
@@ -109,7 +127,8 @@ def finalize_node(state: ScreeningAgentState) -> dict:
         voice_text=state.get("voice_text"),
         guideline_explanation=state.get("guideline_explanation"),
         guideline_citations=state.get("guideline_citations", []),
-        guideline_source_note=state.get("guideline_source_note"),
+        guideline_sources=state.get("guideline_sources") or ["Standard templates (no guideline documents indexed)"],
+        guideline_source_note=state.get("guideline_source_note") or "Standard templates (no guideline documents indexed)",
         trace=final_trace,
     )
 

@@ -80,10 +80,24 @@ class GuidelineValidator:
             except ValueError:
                 pass
 
-        # 3. Check for conflicting urgency
+        # 3. Check for conflicting urgency / referral
         if decision.urgency == Urgency.EMERGENCY and "routine" in lower_text:
             return False, "Explanation mentions routine follow-up for an emergency finding."
-        if decision.urgency == Urgency.ROUTINE and ("emergency" in lower_text or "immediate vitrectomy" in lower_text):
+
+        is_referable = (
+            decision.referral == ReferralDecision.REFERABLE
+            or getattr(decision.referral, "value", str(decision.referral)) == "REFERABLE"
+        )
+        if (
+            is_referable
+            or decision.urgency in (Urgency.URGENT, Urgency.PRIORITY, Urgency.SOON)
+        ) and "routine" in lower_text:
+            return False, f"Explanation mentions routine follow-up for a referable or urgent finding ({decision.urgency.value})."
+
+        if (
+            not is_referable
+            and decision.urgency == Urgency.ROUTINE
+        ) and ("emergency" in lower_text or "immediate vitrectomy" in lower_text or "urgent specialist" in lower_text):
             return False, "Explanation mentions emergency intervention for a routine finding."
 
         return True, None
@@ -169,7 +183,8 @@ class GuidelineAgent:
             return {
                 "guideline_explanation": template_text,
                 "guideline_citations": [],
-                "guideline_source_note": "Standard clinical guideline templates (UNCERTAIN result; clinician review required)",
+                "guideline_sources": ["Standard templates (no guideline documents indexed)"],
+                "guideline_source_note": "Standard templates (no guideline documents indexed)",
             }
 
         grade = inference_out.predicted_grade if inference_out else None
@@ -180,7 +195,8 @@ class GuidelineAgent:
             return {
                 "guideline_explanation": template_text,
                 "guideline_citations": [],
-                "guideline_source_note": "Standard clinical guideline templates (no documents in docs/guidelines/)",
+                "guideline_sources": ["Standard templates (no guideline documents indexed)"],
+                "guideline_source_note": "Standard clinical guideline templates (no guideline documents indexed)",
             }
 
         # Retrieve relevant passages for this grade
@@ -197,6 +213,7 @@ class GuidelineAgent:
             {"source": p.source, "year": p.year, "page": p.page}
             for p in relevant
         ]
+        retrieved_sources = sorted(list({p.source for p in relevant}))
         passage_summary = "\n".join(p.text[:300] for p in relevant)
         candidate_explanation = (
             f"{template_text}\n\nClinical Guideline Reference ({relevant[0].source}, {relevant[0].year}, p. {relevant[0].page}):\n"
@@ -210,12 +227,14 @@ class GuidelineAgent:
             return {
                 "guideline_explanation": template_text,
                 "guideline_citations": [],
-                "guideline_source_note": f"Fallback to templates (Validator rejected retrieved text: {reason})",
+                "guideline_sources": ["Standard templates (no guideline documents indexed)"],
+                "guideline_source_note": f"Standard templates (Validator rejected retrieved text: {reason})",
             }
 
         return {
             "guideline_explanation": candidate_explanation,
             "guideline_citations": citations,
-            "guideline_source_note": f"Retrieved from {len(citations)} authenticated guideline document(s)",
+            "guideline_sources": retrieved_sources or ["Standard templates (no guideline documents indexed)"],
+            "guideline_source_note": f"Retrieved from: {', '.join(retrieved_sources)}" if retrieved_sources else "Standard templates (no guideline documents indexed)",
         }
 

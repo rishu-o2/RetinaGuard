@@ -44,6 +44,25 @@ def _max_urgency(u1: Urgency, u2: Urgency) -> Urgency:
     return u1 if URGENCY_RANKS[u1] >= URGENCY_RANKS[u2] else u2
 
 
+def _get_prob(probs: dict[Any, float], grade: int) -> float:
+    """Extract probability for a grade safely across int, str, and Enum keys."""
+    if not probs:
+        return 0.0
+    val = probs.get(grade)
+    if val is not None:
+        return float(val)
+    val = probs.get(str(grade))
+    if val is not None:
+        return float(val)
+    try:
+        val = probs.get(ICDRGrade(grade))
+        if val is not None:
+            return float(val)
+    except Exception:
+        pass
+    return 0.0
+
+
 class ClinicalRulesEngine:
     """Deterministic, unit-tested clinical rules engine."""
 
@@ -90,9 +109,9 @@ class ClinicalRulesEngine:
         band_cfg = getattr(self.config.confidence_thresholds, "referable_band", None)
         if band_cfg and band_cfg.enabled and inference.raw_probabilities:
             p_ref = float(
-                inference.raw_probabilities.get(2, 0.0)
-                + inference.raw_probabilities.get(3, 0.0)
-                + inference.raw_probabilities.get(4, 0.0)
+                _get_prob(inference.raw_probabilities, 2)
+                + _get_prob(inference.raw_probabilities, 3)
+                + _get_prob(inference.raw_probabilities, 4)
             )
             # Return UNCERTAIN only when P(referable) falls within uncertainty band
             if band_cfg.lower_threshold <= p_ref <= band_cfg.upper_threshold:
@@ -178,7 +197,7 @@ class ClinicalRulesEngine:
         ):
             st_mod = self.config.modifiers.sight_threatening_escalation
             prob_ge_3 = float(
-                inference.raw_probabilities.get(3, 0.0) + inference.raw_probabilities.get(4, 0.0)
+                _get_prob(inference.raw_probabilities, 3) + _get_prob(inference.raw_probabilities, 4)
             )
             th_urgent = getattr(st_mod, "threshold_urgent", 0.30)
             th_soon = getattr(st_mod, "threshold_soon", 0.05)

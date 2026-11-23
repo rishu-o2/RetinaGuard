@@ -63,6 +63,7 @@ class AuditAgent:
                 "eye_side": metadata.eye_side.value,
                 "is_uncertain": is_uncertain,
                 "clinician_review_mandatory": True,
+                "guideline_sources": state.get("guideline_sources") or ["Standard templates (no guideline documents indexed)"],
             },
         )
 

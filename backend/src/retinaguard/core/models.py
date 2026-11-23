@@ -169,11 +169,12 @@ class ScreeningResult(BaseModel):
 
     # Extensible metadata & Agent Additions
     guideline_sources: list[str] = Field(
-        default_factory=lambda: ["AIOS 2020", "RSSDI 2022", "ICMR 2018", "ICO 2017"]
+        default_factory=lambda: ["Standard templates (no guideline documents indexed)"]
     )
     voice_text: str | None = None
     guideline_explanation: str | None = None
     guideline_citations: list[dict] = Field(default_factory=list)
     guideline_source_note: str | None = None
+    p_referable: float | None = None
     trace: list[dict] = Field(default_factory=list)
 

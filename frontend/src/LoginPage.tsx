@@ -92,7 +92,7 @@ export function LoginPage({ onLogin, allowAnonymous = false }: LoginPageProps) {
               RetinaGuard
             </h1>
             <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-              Autonomous Retinal Screening Decision Support
+              Retinal screening decision support
             </p>
           </div>
 

@@ -41,7 +41,7 @@ test("DOM Test 1: ResultCard renders normal referable finding with Grade, Urgenc
 
   // 2. Grade and Referral in DOM
   assert.ok(screen.getByText(/ICDR Grade/i), "Must render ICDR Grade");
-  assert.ok(screen.getByText(/Referable ✗/i), "Must render Referable badge");
+  assert.ok(screen.getByText(/Referral recommended/i), "Must render Referral recommended badge");
 
   // 3. Urgency and follow-up
   assert.ok(screen.getByText(/PRIORITY/i), "Must render PRIORITY urgency");

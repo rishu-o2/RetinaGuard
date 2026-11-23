@@ -364,7 +364,9 @@ export function PipelinePanel({
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-300 truncate">
-                    Sources: {resultPayload?.guideline_sources?.join(", ") || "AIOS 2020, RSSDI 2022"} | Verified
+                    Sources: {resultPayload?.guideline_sources && resultPayload.guideline_sources.length > 0
+                      ? resultPayload.guideline_sources.join(", ")
+                      : "Standard templates (no guideline documents indexed)"}
                   </div>
                 </div>
 

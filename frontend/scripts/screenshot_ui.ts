@@ -100,22 +100,23 @@ const NORMAL_HTML = `
       <span style="font-size:14px;font-weight:900;text-transform:uppercase;letter-spacing:.08em;">SOON</span>
       <span style="font-size:10px;font-weight:700;text-transform:uppercase;opacity:.85;">Referral Required</span>
     </div>
-    <h3 style="margin:0 0 8px 0;font-size:17px;font-weight:800;letter-spacing:-.01em;">Referable DR: see an eye specialist within 1 month</h3>
+    <h3 style="margin:0 0 8px 0;font-size:17px;font-weight:800;letter-spacing:-.01em;">Referable DR: see an eye specialist within 3 months</h3>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
       <span style="background:rgba(0,0,0,0.35);backdrop-filter:blur(4px);border:1px solid rgba(255,255,255,0.2);border-radius:6px;padding:3px 10px;font-weight:700;font-size:12px;">ICDR Grade 2 — Moderate NPDR</span>
-      <span style="background:rgba(153,27,27,0.7);border:1px solid #f87171;border-radius:6px;padding:3px 10px;font-weight:700;font-size:12px;color:#fecaca;">Referable ✗</span>
+      <span style="background:rgba(120,53,15,0.7);border:1px solid #f59e0b;border-radius:6px;padding:3px 10px;font-weight:700;font-size:12px;color:#fde68a;display:inline-flex;align-items:center;gap:4px;">⚠️ Referral recommended</span>
     </div>
-    <p style="margin:0;font-size:12px;opacity:.95;line-height:1.5;">Diagnostic AI estimation indicates an 82.0% confidence level for this assessment.</p>
+    <p style="margin:0;font-size:12px;opacity:.95;line-height:1.5;">Estimated chance of referable disease: 82.0%</p>
   </div>
 
   <div style="background:#0f172a;border:1px solid #1e293b;border-radius:14px;padding:16px;margin-bottom:14px;">
-    <p style="margin:0 0 10px 0;font-size:13px;color:#cbd5e1;font-style:italic;line-height:1.6;">"Findings indicate moderate NPDR with microaneurysms. Clinical practice guidelines recommend ophthalmology referral within 1 to 3 months."</p>
+    <p style="margin:0 0 10px 0;font-size:13px;color:#cbd5e1;font-style:italic;line-height:1.6;">"Findings indicate moderate NPDR with microaneurysms. Clinical practice guidelines recommend ophthalmology referral within 3 months."</p>
     <button style="background:#14b8a6;color:#020612;border:none;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">🔊 Play audio</button>
+    <div style="margin-top:8px;"><audio controls style="width:100%;height:32px;"></audio></div>
   </div>
 
   <div style="display:flex;justify-content:space-between;align-items:center;padding:0 4px;font-family:monospace;font-size:11px;color:#94a3b8;margin-bottom:12px;">
     <span>English advisory</span>
-    <span style="background:#1e293b;color:#e2e8f0;padding:2px 8px;border-radius:999px;font-size:10px;border:1px solid #334155;">Sarvam AI Bulbul:v3</span>
+    <span style="background:#1e293b;color:#e2e8f0;padding:2px 8px;border-radius:999px;font-size:10px;border:1px solid #334155;">Browser voice</span>
   </div>
 
   <div style="text-align:center;padding-top:4px;">
@@ -136,7 +137,7 @@ const UNCERTAIN_HTML = `
       </div>
     </div>
     <div style="margin-top:12px;">
-      <span style="background:rgba(153,27,27,0.4);border:1px solid rgba(248,113,113,0.4);color:#fecaca;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:600;">Photo too blurry (Laplacian variance 8.4 < 12.21)</span>
+      <span style="background:rgba(153,27,27,0.4);border:1px solid rgba(248,113,113,0.4);color:#fecaca;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:600;">Image failed diagnostic quality gate</span>
     </div>
     <p style="margin:12px 0 0 0;font-size:12px;color:#cbd5e1;line-height:1.6;">Retake the photo if possible. A clinician will review this case. Do not act on this result.</p>
   </div>
@@ -144,11 +145,12 @@ const UNCERTAIN_HTML = `
   <div style="background:#0f172a;border:1px solid #1e293b;border-radius:14px;padding:16px;margin-bottom:14px;">
     <p style="margin:0 0 10px 0;font-size:13px;color:#cbd5e1;font-style:italic;line-height:1.6;">"The fundus image quality could not be verified. Please capture a clear, focused photograph in reduced ambient lighting."</p>
     <button style="background:#14b8a6;color:#020612;border:none;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">🔊 Play audio</button>
+    <div style="margin-top:8px;"><audio controls style="width:100%;height:32px;"></audio></div>
   </div>
 
   <div style="display:flex;justify-content:space-between;align-items:center;padding:0 4px;font-family:monospace;font-size:11px;color:#94a3b8;margin-bottom:12px;">
     <span>English advisory</span>
-    <span style="background:#1e293b;color:#e2e8f0;padding:2px 8px;border-radius:999px;font-size:10px;border:1px solid #334155;">Browser Web Speech API</span>
+    <span style="background:#1e293b;color:#e2e8f0;padding:2px 8px;border-radius:999px;font-size:10px;border:1px solid #334155;">Browser voice</span>
   </div>
 
   <div style="text-align:center;padding-top:4px;">

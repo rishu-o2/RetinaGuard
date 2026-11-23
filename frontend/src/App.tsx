@@ -18,6 +18,7 @@ import {
   FileText,
   User as UserIcon,
   AlertTriangle,
+  Check,
 } from "lucide-react";
 
 const DEFAULT_THRESHOLDS: PrecheckThresholds = {
@@ -68,6 +69,7 @@ export interface ScreeningResponse {
   grade_label_en?: string | null;
   grade_label_hi?: string | null;
   confidence: number | null;
+  p_referable?: number | null;
   referral: string;
   urgency: string;
   follow_up_interval_months?: number | null;
@@ -102,8 +104,17 @@ export interface UrgencyMeta {
   titleHi: string;
 }
 
-export function mapUrgency(rawUrgency: string): UrgencyMeta {
+export function mapUrgency(rawUrgency: string, followUpMonths?: number | null): UrgencyMeta {
   const norm = (rawUrgency || "").toUpperCase().trim();
+  const formatInterval = (m: number | null | undefined, fallback: number) => {
+    const val = m ?? fallback;
+    return val === 1 ? "1 month" : `${val} months`;
+  };
+  const formatIntervalHi = (m: number | null | undefined, fallback: number) => {
+    const val = m ?? fallback;
+    return val === 1 ? "1 माह" : `${val} महीने`;
+  };
+
   switch (norm) {
     case "EMERGENCY":
       return {
@@ -111,7 +122,7 @@ export function mapUrgency(rawUrgency: string): UrgencyMeta {
         bannerBg: "bg-red-600",
         bannerBorder: "border-red-700",
         textColor: "text-red-300",
-        titleEn: "Sight-threatening DR: immediate intervention required",
+        titleEn: "Sight-threatening DR: immediate specialist intervention required",
         titleHi: "दृष्टि-घातक लक्षण: तत्काल विशेषज्ञ परामर्श अनिवार्य",
       };
     case "URGENT":
@@ -120,8 +131,8 @@ export function mapUrgency(rawUrgency: string): UrgencyMeta {
         bannerBg: "bg-orange-600",
         bannerBorder: "border-orange-700",
         textColor: "text-orange-300",
-        titleEn: "Urgent specialist evaluation recommended within 48 hours",
-        titleHi: "अतिशीघ्र विशेषज्ञ मूल्यांकन: 48 घंटे के भीतर जांच कराएं",
+        titleEn: `Urgent specialist evaluation recommended within ${formatInterval(followUpMonths, 1)}`,
+        titleHi: `अतिशीघ्र विशेषज्ञ मूल्यांकन: ${formatIntervalHi(followUpMonths, 1)} के भीतर जांच कराएं`,
       };
     case "PRIORITY":
     case "SOON":
@@ -130,8 +141,8 @@ export function mapUrgency(rawUrgency: string): UrgencyMeta {
         bannerBg: "bg-amber-500",
         bannerBorder: "border-amber-600",
         textColor: "text-amber-300",
-        titleEn: "Referable DR: see an eye specialist within 1 month",
-        titleHi: "परामर्श योग्य लक्षण: 1 माह के भीतर नेत्र विशेषज्ञ से मिलें",
+        titleEn: `Referable DR: see an eye specialist within ${formatInterval(followUpMonths, 3)}`,
+        titleHi: `परामर्श योग्य लक्षण: ${formatIntervalHi(followUpMonths, 3)} के भीतर नेत्र विशेषज्ञ से मिलें`,
       };
     case "ROUTINE":
     default:
@@ -140,11 +151,14 @@ export function mapUrgency(rawUrgency: string): UrgencyMeta {
         bannerBg: "bg-emerald-600",
         bannerBorder: "border-emerald-700",
         textColor: "text-emerald-300",
-        titleEn: "Routine rescreening advised: annual follow-up",
-        titleHi: "नियमित जांच: वार्षिक अनुवर्ती मूल्यांकन की सलाह",
+        titleEn: `Routine rescreening advised: rescreen in ${formatInterval(followUpMonths, 12)}`,
+        titleHi: `नियमित जांच: ${formatIntervalHi(followUpMonths, 12)} में अनुवर्ती मूल्यांकन की सलाह`,
       };
   }
 }
+
+const cleanGradeLabel = (label: string): string =>
+  label.replace(/\s*\((?:Grade|ग्रेड)\s*\d\)/i, "").trim();
 
 // ─── Status & Result Cards (Left Panel Result State) ─────────────────────────
 
@@ -152,7 +166,8 @@ export function UncertainCard({
   result,
   language = "en",
   nearestFacility,
-  voiceProviderName = "Sarvam AI Bulbul:v3",
+  voiceProviderName = "Browser voice",
+  audioUrl,
   onPlayAudio,
   onReset,
 }: {
@@ -160,6 +175,7 @@ export function UncertainCard({
   language?: Language;
   nearestFacility?: Facility | null;
   voiceProviderName?: string;
+  audioUrl?: string | null;
   onPlayAudio?: () => void;
   onReset?: () => void;
 }) {
@@ -264,6 +280,11 @@ export function UncertainCard({
           >
             <Volume2 className="w-3.5 h-3.5" /> Play audio
           </button>
+          {audioUrl && (
+            <div className="pt-2">
+              <audio controls src={audioUrl} className="w-full h-8" autoPlay />
+            </div>
+          )}
         </div>
       )}
 
@@ -300,7 +321,8 @@ export function ResultCard({
   result,
   language = "en",
   nearestFacility,
-  voiceProviderName = "Sarvam AI Bulbul:v3",
+  voiceProviderName = "Browser voice",
+  audioUrl,
   onPlayAudio,
   onReset,
 }: {
@@ -308,6 +330,7 @@ export function ResultCard({
   language?: Language;
   nearestFacility?: Facility | null;
   voiceProviderName?: string;
+  audioUrl?: string | null;
   onPlayAudio?: () => void;
   onReset?: () => void;
 }) {
@@ -318,21 +341,26 @@ export function ResultCard({
         language={language}
         nearestFacility={nearestFacility}
         voiceProviderName={voiceProviderName}
+        audioUrl={audioUrl}
         onPlayAudio={onPlayAudio}
         onReset={onReset}
       />
     );
   }
 
-  const urgMeta = mapUrgency(result.urgency);
-  const isReferable = result.referral === "REFERABLE";
-  const allFacilities = result.facilities || (nearestFacility ? [nearestFacility] : []);
-  const confidencePercent =
-    result.confidence !== null && result.confidence !== undefined
-      ? (result.confidence * 100).toFixed(1)
-      : null;
   const followUpMonths =
     result.follow_up_interval_months ?? result.follow_up_months ?? 12;
+  const urgMeta = mapUrgency(result.urgency, followUpMonths);
+  const isReferable = result.referral === "REFERABLE";
+  const allFacilities = result.facilities || (nearestFacility ? [nearestFacility] : []);
+  const pRefValue =
+    result.p_referable !== null && result.p_referable !== undefined
+      ? result.p_referable
+      : result.confidence;
+  const pRefPercent =
+    pRefValue !== null && pRefValue !== undefined
+      ? (pRefValue * 100).toFixed(1)
+      : null;
 
   const explanation =
     result.voice_text ||
@@ -383,23 +411,31 @@ export function ResultCard({
         <div className="flex items-center gap-2 pt-1 flex-wrap">
           <span className="px-2.5 py-0.5 rounded-md bg-black/30 backdrop-blur border border-white/20 text-xs font-bold">
             ICDR Grade {result.grade ?? 0} —{" "}
-            {result.grade_label_en || result.grade_label || "No DR"}
+            {cleanGradeLabel(result.grade_label_en || result.grade_label || "No DR")}
           </span>
           <span
-            className={`px-2.5 py-0.5 rounded-md text-xs font-bold border ${
+            className={`px-2.5 py-0.5 rounded-md text-xs font-bold border inline-flex items-center gap-1.5 ${
               isReferable
-                ? "bg-red-950/80 text-red-200 border-red-400"
+                ? "bg-amber-950/80 text-amber-200 border-amber-400"
                 : "bg-emerald-950/80 text-emerald-200 border-emerald-400"
             }`}
           >
-            {isReferable ? "Referable ✗" : "Non-Referable ✓"}
+            {isReferable ? (
+              <>
+                <AlertTriangle className="w-3.5 h-3.5" /> Referral recommended
+              </>
+            ) : (
+              <>
+                <Check className="w-3.5 h-3.5" /> No referral needed
+              </>
+            )}
           </span>
         </div>
 
         {/* Short paragraph with estimated chance of referable disease */}
         <p className="text-xs text-white/90 leading-relaxed pt-1">
-          {confidencePercent
-            ? `Diagnostic AI estimation indicates a ${confidencePercent}% confidence level for this assessment.`
+          {pRefPercent
+            ? `Estimated chance of referable disease: ${pRefPercent}%`
             : "Diagnostic assessment completed by the multi-agent clinical rules pipeline."}
         </p>
 
@@ -456,6 +492,11 @@ export function ResultCard({
         >
           <Volume2 className="w-3.5 h-3.5" /> Play audio
         </button>
+        {audioUrl && (
+          <div className="pt-2">
+            <audio controls src={audioUrl} className="w-full h-8" autoPlay />
+          </div>
+        )}
       </div>
 
       {/* d. Audio Player Label with voice chip */}
@@ -509,6 +550,8 @@ export function App() {
   const [analysingStep, setAnalysingStep] = useState(0);
   const [precheckError, setPrecheckError] = useState<string | null>(null);
   const [nearestFacility, setNearestFacility] = useState<Facility | null>(null);
+  const [voiceProviderName, setVoiceProviderName] = useState<string>("Browser voice");
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
 
   // Active view: "screener" | "review_list" | "review_detail"
   const [activeView, setActiveView] = useState<"screener" | "review_list" | "review_detail">("screener");
@@ -605,7 +648,11 @@ export function App() {
         if (ctx) {
           ctx.drawImage(img, 0, 0, targetW, targetH);
           const imgData = ctx.getImageData(0, 0, targetW, targetH);
-          const check = runPrecheck(imgData.data, targetW, targetH, DEFAULT_THRESHOLDS);
+          // Precheck is advisory and non-blocking; server quality gate performs masked FOV validation
+          const check = runPrecheck(imgData.data, targetW, targetH, {
+            ...DEFAULT_THRESHOLDS,
+            blur_variance_threshold: 0, // Dropped client blur check to prevent false positives from uncropped borders
+          });
           if (!check.passed && check.failures.length > 0) {
             setPrecheckError(check.failures[0]);
           }
@@ -645,6 +692,7 @@ export function App() {
         }
 
         const data: ScreeningResponse = await res.json();
+        setPrecheckError(null); // Clear any advisory precheck warning as server result arrived
         setAnalysingStep(5);
 
         // Fetch nearest facility if referable or uncertain
@@ -717,12 +765,16 @@ export function App() {
       });
 
       if (res.ok) {
+        const providerHeader = res.headers.get("X-Voice-Provider");
+        if (providerHeader) {
+          setVoiceProviderName(providerHeader);
+        }
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
+        setAudioUrl(url);
         const audio = new Audio(url);
         audioPlayerRef.current = audio;
         audio.onended = () => {
-          URL.revokeObjectURL(url);
           audioPlayerRef.current = null;
         };
         await audio.play();
@@ -733,6 +785,7 @@ export function App() {
     }
 
     // Fallback to browser speech synthesis
+    setVoiceProviderName("Browser voice");
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       const utterance = new SpeechSynthesisUtterance(textToSpeak);
       utterance.lang = language === "hi" ? "hi-IN" : `${language}-IN`;
@@ -747,6 +800,8 @@ export function App() {
     setPreviewUrl(null);
     setPrecheckError(null);
     setNearestFacility(null);
+    setAudioUrl(null);
+    setVoiceProviderName("Browser voice");
   };
 
   // If unauthenticated, show AgriNexus Login Page
@@ -1064,6 +1119,8 @@ export function App() {
                   result={currentResult}
                   language={language}
                   nearestFacility={nearestFacility}
+                  voiceProviderName={voiceProviderName}
+                  audioUrl={audioUrl}
                   onPlayAudio={handleAudioPlayback}
                   onReset={handleResetScreening}
                 />

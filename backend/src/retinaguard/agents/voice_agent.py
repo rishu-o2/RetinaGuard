@@ -17,6 +17,7 @@ from typing import Any, Optional
 
 from retinaguard.agents.state import ScreeningAgentState
 from retinaguard.core.logging import get_logger
+from retinaguard.core.models import ReferralDecision, Urgency
 
 logger = get_logger("retinaguard.agents.voice")
 
@@ -98,17 +99,23 @@ class VoiceAgent:
         grade_num = grade.value if grade is not None else 0
         urgency_str = decision.urgency.value.lower()
         interval = decision.follow_up_interval_months
+        is_referable = (
+            decision.referral == ReferralDecision.REFERABLE
+            or getattr(decision.referral, "value", str(decision.referral)) in ("REFERABLE", "REFERRAL")
+        )
+        interval_en = f"{interval} month" if interval == 1 else f"{interval} months"
+        interval_hi = f"{interval} माह" if interval == 1 else f"{interval} महीने"
 
         if lang == "hi":
-            if decision.referral.value == "REFERRAL":
+            if is_referable or decision.urgency != Urgency.ROUTINE:
                 return (
                     f"रेटिनागार्ड जांच पूर्ण हुई। डायबिटिक रेटिनोपैथी ग्रेड {grade_num} पाया गया है। "
-                    f"विशेषज्ञ नेत्र चिकित्सक को दिखाना आवश्यक है। तत्परता: {urgency_str}। "
+                    f"विशेषज्ञ नेत्र चिकित्सक को दिखाना आवश्यक है। तत्परता: {urgency_str}। समय सीमा: {interval_hi}। "
                     f"डॉक्टर द्वारा समीक्षा अनिवार्य है।"
                 )
             return (
                 f"रेटिनागार्ड जांच पूर्ण हुई। डायबिटिक रेटिनोपैथी ग्रेड {grade_num} पाया गया है। "
-                f"वर्तमान में रेफरल आवश्यक नहीं है। {interval} महीने में अगली नियमित जांच की सलाह दी जाती है। "
+                f"वर्तमान में रेफरल आवश्यक नहीं है। {interval_hi} में अगली नियमित जांच की सलाह दी जाती है। "
                 f"डॉक्टर द्वारा समीक्षा अनिवार्य है।"
             )
 
@@ -117,21 +124,21 @@ class VoiceAgent:
             loc = _get_locale_dict(lang)
             if loc and loc.get("grades"):
                 g_label = loc.get("grades", {}).get(str(grade_num), f"Grade {grade_num}")
-                ref_key = "REFERABLE" if decision.referral.value == "REFERRAL" else "NON_REFERABLE"
+                ref_key = "REFERABLE" if is_referable else "NON_REFERABLE"
                 ref_label = loc.get("referral", {}).get(ref_key, "")
                 urg_label = loc.get("urgency", {}).get(urgency_str.upper(), urgency_str)
                 return f"RetinaGuard: {g_label}. {ref_label}. {urg_label}."
 
         # English
-        if decision.referral.value == "REFERRAL":
+        if is_referable or decision.urgency != Urgency.ROUTINE:
             return (
                 f"RetinaGuard screening complete. Diabetic retinopathy grade {grade_num} detected. "
-                f"This requires specialist ophthalmic referral with urgency level {urgency_str}. "
+                f"This requires specialist ophthalmic referral with urgency level {urgency_str} within {interval_en}. "
                 f"Mandatory clinician review required."
             )
         return (
             f"RetinaGuard screening complete. Diabetic retinopathy grade {grade_num} detected. "
-            f"Routine screening recommended in {interval} months. "
+            f"No referral required at this time. Routine rescreening advised in {interval_en}. "
             f"Mandatory clinician review required."
         )
 
