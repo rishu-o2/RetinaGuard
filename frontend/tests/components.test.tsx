@@ -356,3 +356,59 @@ test("DOM Test 7: App renders distinct service unavailable card on HTTP 503", as
     (globalThis as any).Image = OrigImage;
   }
 });
+
+test("DOM Test 8: App clears expired session and redirects to LoginPage on HTTP 401", async () => {
+  cleanup();
+  const store: Record<string, string> = {
+    retinaguard_token: "stale-token",
+    retinaguard_role: "admin",
+    retinaguard_email: "admin@hospital.in",
+  };
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => (k in store ? store[k] : null),
+    setItem: (k: string, v: string) => { store[k] = String(v); },
+    removeItem: (k: string) => { delete store[k]; },
+    clear: () => { for (const k of Object.keys(store)) delete store[k]; },
+  };
+  if (typeof window !== "undefined") {
+    Object.defineProperty(window, "localStorage", { value: (globalThis as any).localStorage, configurable: true });
+  }
+  (globalThis as any).fetch = async (url: string) => {
+    if (String(url).includes("/auth/config")) {
+      return { ok: true, json: async () => ({ allow_anonymous_screening: false }) };
+    }
+    if (String(url).includes("/screen")) {
+      return { ok: false, status: 401, json: async () => ({ detail: "Authentication required" }) };
+    }
+    return { ok: true, json: async () => ({}) };
+  };
+
+  const { container } = render(<App />);
+  (globalThis as any).URL.createObjectURL = () => "blob:mock-fundus";
+  const OrigImage = (globalThis as any).Image;
+  (globalThis as any).Image = class MockImage {
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    set src(_v: string) {
+      setTimeout(() => this.onerror?.(), 0);
+    }
+  };
+
+  try {
+    const fileInput = await waitFor(() => {
+      const el = container.querySelector("input[type='file']") as HTMLInputElement | null;
+      if (!el) throw new Error("file input not yet rendered");
+      return el;
+    });
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "fundus.png", { type: "image/png" });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    const expiredMsg = await waitFor(() =>
+      screen.getByText(/Your session has expired\. Please sign in again\./i)
+    );
+    assert.ok(expiredMsg, "Must redirect to LoginPage with session expired message on 401");
+    assert.strictEqual(store.retinaguard_token, undefined, "Must clear stale token from localStorage");
+  } finally {
+    (globalThis as any).Image = OrigImage;
+  }
+});

@@ -635,8 +635,33 @@ export function ResultCard({
 
 // ─── Main App Component ──────────────────────────────────────────────────────
 
+function isJwtExpired(tok: string | null): boolean {
+  if (!tok) return false;
+  const parts = tok.split(".");
+  if (parts.length !== 3) return false;
+  try {
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload.exp === "number" && payload.exp * 1000 < Date.now();
+  } catch {
+    return false;
+  }
+}
+
 export function App() {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem("retinaguard_token"));
+  const [sessionError, setSessionError] = useState<string | null>(() => {
+    const saved = localStorage.getItem("retinaguard_token");
+    if (saved && isJwtExpired(saved)) {
+      localStorage.removeItem("retinaguard_token");
+      localStorage.removeItem("retinaguard_role");
+      localStorage.removeItem("retinaguard_email");
+      return "Your session has expired. Please sign in again.";
+    }
+    return null;
+  });
+  const [token, setToken] = useState<string | null>(() => {
+    const saved = localStorage.getItem("retinaguard_token");
+    return saved && isJwtExpired(saved) ? null : saved;
+  });
   const [role, setRole] = useState<string | null>(() => localStorage.getItem("retinaguard_role"));
   const [userEmail, setUserEmail] = useState<string | null>(() => localStorage.getItem("retinaguard_email"));
   const [allowAnon, setAllowAnon] = useState(false);
@@ -705,6 +730,7 @@ export function App() {
   };
 
   const handleLogin = (tok: string, userRole: string, email: string) => {
+    setSessionError(null);
     setToken(tok);
     setRole(userRole);
     setUserEmail(email);
@@ -795,6 +821,11 @@ export function App() {
         setAnalysingStep(4);
 
         if (!res.ok) {
+          if (res.status === 401) {
+            handleLogout();
+            setSessionError("Your session has expired. Please sign in again.");
+            return;
+          }
           if (res.status === 503) {
             setModelServiceUnavailable(true);
             setScreenerState("idle");
@@ -920,7 +951,7 @@ export function App() {
 
   // If unauthenticated, show AgriNexus Login Page
   if (!token) {
-    return <LoginPage onLogin={handleLogin} allowAnonymous={allowAnon} />;
+    return <LoginPage onLogin={handleLogin} allowAnonymous={allowAnon} initialError={sessionError} />;
   }
 
   const isClinicianOrAdmin = role === "clinician" || role === "admin";

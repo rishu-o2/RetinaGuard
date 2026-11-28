@@ -4,14 +4,15 @@ import { Mail, Lock, Eye, EyeOff } from "lucide-react";
 interface LoginPageProps {
   onLogin: (token: string, role: string, email: string) => void;
   allowAnonymous?: boolean;
+  initialError?: string | null;
 }
 
-export function LoginPage({ onLogin, allowAnonymous = false }: LoginPageProps) {
+export function LoginPage({ onLogin, allowAnonymous = false, initialError = null }: LoginPageProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError || "");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
