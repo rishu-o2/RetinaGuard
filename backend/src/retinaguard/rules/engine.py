@@ -98,7 +98,7 @@ class ClinicalRulesEngine:
             return RulesEvaluationResult(
                 referral=ReferralDecision.UNCERTAIN,
                 urgency=Urgency.PRIORITY,  # Needs clinician attention to inspect
-                follow_up_interval_months=1,
+                follow_up_interval_months=0,
                 is_uncertain=True,
                 uncertainty_reasons=uncertainty_reasons,
             )
@@ -118,7 +118,7 @@ class ClinicalRulesEngine:
                 return RulesEvaluationResult(
                     referral=ReferralDecision.UNCERTAIN,
                     urgency=Urgency.PRIORITY,
-                    follow_up_interval_months=1,
+                    follow_up_interval_months=0,
                     is_uncertain=True,
                     uncertainty_reasons=[
                         f"P(referable)={p_ref:.3f} within uncertainty band [{band_cfg.lower_threshold:.2f}, {band_cfg.upper_threshold:.2f}]."
@@ -129,7 +129,7 @@ class ClinicalRulesEngine:
                 return RulesEvaluationResult(
                     referral=ReferralDecision.UNCERTAIN,
                     urgency=Urgency.PRIORITY,
-                    follow_up_interval_months=1,
+                    follow_up_interval_months=0,
                     is_uncertain=True,
                     uncertainty_reasons=[
                         f"Safety constraint: P(referable)={p_ref:.3f} exceeds non-referable boundary {band_cfg.lower_threshold:.2f}; cannot return confident No DR."
@@ -141,7 +141,7 @@ class ClinicalRulesEngine:
                 return RulesEvaluationResult(
                     referral=ReferralDecision.UNCERTAIN,
                     urgency=Urgency.PRIORITY,
-                    follow_up_interval_months=1,
+                    follow_up_interval_months=0,
                     is_uncertain=True,
                     uncertainty_reasons=[
                         f"Model confidence ({inference.confidence:.2f}) below acceptable threshold ({min_conf:.2f})."

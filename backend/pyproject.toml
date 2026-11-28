@@ -7,6 +7,7 @@ name = "retinaguard-backend"
 version = "0.1.0"
 description = "RetinaGuard Backend API, Clinical Rules Engine, and Audit Service"
 requires-python = ">=3.11"
+# Tested on Python 3.15 — use `python3.15 -m pip install -e ".[dev]"`
 dependencies = [
     "pydantic>=2.5.0",
     "pyyaml>=6.0.1",
@@ -14,7 +15,9 @@ dependencies = [
     "numpy>=1.26.0",
     "pillow>=10.0.0",
     "opencv-python-headless>=4.9.0.80",
-    "onnxruntime>=1.17.0",
+    # onnxruntime: install separately — no cp315 wheel yet, use:
+    #   python3.15 -m pip install onnxruntime --pre
+    # "onnxruntime>=1.17.0",
     "fastapi>=0.110.0",
     "uvicorn>=0.28.0",
     "python-multipart>=0.0.9",
@@ -52,6 +55,7 @@ target-version = "py311"
 
 [tool.mypy]
 python_version = "3.11"
+# Run with: python3.15 -m mypy ...
 strict = true
 ignore_missing_imports = true
 

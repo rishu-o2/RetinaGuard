@@ -93,6 +93,17 @@ export interface ScreeningResponse {
   voice_provider?: string;
   facilities?: Facility[];
   is_provisional?: boolean;
+  patient_advice?: {
+    meaning: string;
+    next_steps: string[];
+    warning_signs_lead_in: string;
+    warning_signs: string[];
+    healthy_habits: string[];
+    footer: string;
+    spoken_text: string;
+    content_reviewed: boolean;
+    review_note: string;
+  } | null;
 }
 
 export interface UrgencyMeta {
@@ -200,7 +211,7 @@ export function UncertainCard({
         </div>
       )}
 
-      {result.unreviewed_translation && (
+      {result.unreviewed_translation && language !== "en" && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 p-2.5 text-xs text-amber-300">
           {language === "hi"
             ? "अप्रमाणित अनुवाद — नैदानिक समीक्षा लंबित"
@@ -221,6 +232,9 @@ export function UncertainCard({
             <div className="text-[11px] font-bold text-slate-400 uppercase mt-0.5">
               Result: UNCERTAIN
             </div>
+            <div className="text-xs font-semibold text-slate-300 mt-1">
+              Urgency: n/a (clinician review)
+            </div>
           </div>
         </div>
 
@@ -236,6 +250,42 @@ export function UncertainCard({
           Please recapture the fundus image — retake the photo if possible. A clinician will review this case. Do not act on this result.
         </p>
       </div>
+
+      {/* Patient advice sections for UNCERTAIN */}
+      {result.patient_advice && (
+        <>
+          {/* What this means */}
+          <div data-testid="what-this-means" className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 space-y-1.5">
+            <div className="text-xs font-bold text-slate-300 uppercase tracking-wider">What this means</div>
+            <p className="text-xs leading-relaxed text-slate-200">{result.patient_advice.meaning}</p>
+          </div>
+
+          {/* What to do next */}
+          {result.patient_advice.next_steps.length > 0 && (
+            <div data-testid="next-steps" className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 space-y-1.5">
+              <div className="text-xs font-bold text-slate-300 uppercase tracking-wider">What to do next</div>
+              <ol className="list-decimal list-inside space-y-1">
+                {result.patient_advice.next_steps.map((step, i) => (
+                  <li key={i} className="text-xs leading-relaxed text-slate-200">{step}</li>
+                ))}
+              </ol>
+            </div>
+          )}
+
+          {/* Warning signs */}
+          {result.patient_advice.warning_signs.length > 0 && (
+            <div data-testid="warning-signs" className="rounded-xl border-2 border-red-500 bg-red-950/30 p-3.5 space-y-1.5">
+              <div className="text-xs font-bold text-red-300 uppercase tracking-wider">⚠ Warning signs — seek same-day care</div>
+              <p className="text-xs text-red-200 italic">{result.patient_advice.warning_signs_lead_in}</p>
+              <ul className="list-disc list-inside space-y-1">
+                {result.patient_advice.warning_signs.map((sign, i) => (
+                  <li key={i} className="text-xs leading-relaxed text-red-100">{sign}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
 
       {/* Nearest Eye Care Card (if verified facilities exist) */}
       {allFacilities.length > 0 && (
@@ -384,7 +434,7 @@ export function ResultCard({
         </div>
       )}
 
-      {result.unreviewed_translation && (
+      {result.unreviewed_translation && language !== "en" && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 p-2.5 text-xs text-amber-300">
           {language === "hi"
             ? "अप्रमाणित अनुवाद — नैदानिक समीक्षा लंबित"
@@ -450,7 +500,62 @@ export function ResultCard({
         </div>
       </div>
 
-      {/* b. Nearest Eye Care Card (only for referable/uncertain, only if real entries exist) */}
+      {/* b1. Patient advice sections */}
+      {result.patient_advice && (
+        <>
+          {/* What this means */}
+          <div data-testid="what-this-means" className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 space-y-1.5">
+            <div className="text-xs font-bold text-slate-300 uppercase tracking-wider">What this means</div>
+            <p className="text-xs leading-relaxed text-slate-200">{result.patient_advice.meaning}</p>
+          </div>
+
+          {/* What to do next */}
+          {result.patient_advice.next_steps.length > 0 && (
+            <div data-testid="next-steps" className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 space-y-1.5">
+              <div className="text-xs font-bold text-slate-300 uppercase tracking-wider">What to do next</div>
+              <ol className="list-decimal list-inside space-y-1">
+                {result.patient_advice.next_steps.map((step, i) => (
+                  <li key={i} className="text-xs leading-relaxed text-slate-200">{step}</li>
+                ))}
+              </ol>
+            </div>
+          )}
+
+          {/* Warning signs */}
+          {result.patient_advice.warning_signs.length > 0 && (
+            <div data-testid="warning-signs" className="rounded-xl border-2 border-red-500 bg-red-950/30 p-3.5 space-y-1.5">
+              <div className="text-xs font-bold text-red-300 uppercase tracking-wider">⚠ Warning signs — seek same-day care</div>
+              <p className="text-xs text-red-200 italic">{result.patient_advice.warning_signs_lead_in}</p>
+              <ul className="list-disc list-inside space-y-1">
+                {result.patient_advice.warning_signs.map((sign, i) => (
+                  <li key={i} className="text-xs leading-relaxed text-red-100">{sign}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Healthy habits (collapsed, only non-emergency) */}
+          {result.patient_advice.healthy_habits.length > 0 && (
+            <details className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5">
+              <summary className="text-xs font-bold text-slate-300 uppercase tracking-wider cursor-pointer select-none">
+                Healthy habits
+              </summary>
+              <ul className="mt-2 list-disc list-inside space-y-1">
+                {result.patient_advice.healthy_habits.map((habit, i) => (
+                  <li key={i} className="text-xs leading-relaxed text-slate-200">{habit}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+
+          {/* Footer */}
+          <div className="text-[11px] text-slate-400 text-center px-1 leading-relaxed">
+            {result.patient_advice.footer}
+          </div>
+        </>
+      )}
+
+      {/* b2. Nearest Eye Care Card (only for referable/uncertain, only if real entries exist) */}
       {(isReferable || result.is_uncertain) && allFacilities.length > 0 && (
         <div className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 space-y-2.5">
           <div className="text-xs font-bold text-teal-300 uppercase tracking-wider flex items-center gap-1.5">
@@ -549,6 +654,7 @@ export function App() {
   const [currentResult, setCurrentResult] = useState<ScreeningResponse | null>(null);
   const [analysingStep, setAnalysingStep] = useState(0);
   const [precheckError, setPrecheckError] = useState<string | null>(null);
+  const [modelServiceUnavailable, setModelServiceUnavailable] = useState(false);
   const [nearestFacility, setNearestFacility] = useState<Facility | null>(null);
   const [voiceProviderName, setVoiceProviderName] = useState<string>("Browser voice");
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
@@ -624,6 +730,7 @@ export function App() {
   const handleFile = useCallback(
     async (file: File) => {
       setPrecheckError(null);
+      setModelServiceUnavailable(false);
       const url = URL.createObjectURL(file);
       setPreviewUrl(url);
       setScreenerState("analysing");
@@ -688,6 +795,12 @@ export function App() {
         setAnalysingStep(4);
 
         if (!res.ok) {
+          if (res.status === 503) {
+            setModelServiceUnavailable(true);
+            setScreenerState("idle");
+            setPipelineState("standby");
+            return;
+          }
           throw new Error(`Screening request failed (HTTP ${res.status})`);
         }
 
@@ -799,6 +912,7 @@ export function App() {
     setCurrentResult(null);
     setPreviewUrl(null);
     setPrecheckError(null);
+    setModelServiceUnavailable(false);
     setNearestFacility(null);
     setAudioUrl(null);
     setVoiceProviderName("Browser voice");
@@ -929,6 +1043,21 @@ export function App() {
         <main className="flex-1 flex flex-col lg:flex-row min-h-0 w-full overflow-hidden">
           {/* LEFT PANEL: Screener (about 45%) */}
           <div className="w-full lg:w-[45%] h-full overflow-y-auto p-4 sm:p-6 border-b lg:border-b-0 lg:border-r border-slate-800/80 bg-[#040c18] flex flex-col justify-start space-y-5">
+            {modelServiceUnavailable && (
+              <div
+                data-testid="model-unavailable-card"
+                className="p-4 rounded-xl bg-red-950/90 border-2 border-red-500 text-red-100 text-sm flex flex-col gap-2 shadow-lg"
+              >
+                <div className="flex items-center gap-2 font-bold text-red-300">
+                  <AlertTriangle className="w-5 h-5 flex-shrink-0 text-red-400" />
+                  <span>Service Unavailable</span>
+                </div>
+                <p className="text-xs text-red-200 leading-relaxed">
+                  Service unavailable: the AI model could not be loaded. Contact the administrator.
+                </p>
+              </div>
+            )}
+
             {precheckError && (
               <div className="p-3 rounded-xl bg-red-950/70 border border-red-500/50 text-red-200 text-xs flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />

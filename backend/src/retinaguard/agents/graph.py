@@ -19,7 +19,57 @@ import time
 from typing import Any, Callable, Optional
 from uuid import uuid4
 
-from langgraph.graph import END, StateGraph
+try:
+    from langgraph.graph import END, StateGraph
+    _HAVE_LANGGRAPH = True
+except ImportError:
+    _HAVE_LANGGRAPH = False
+    END = "__END__"
+
+    class StateGraph:
+        """Lightweight pure-Python fallback for LangGraph on environments lacking wheels."""
+        def __init__(self, state_schema: Any):
+            self.nodes: dict[str, Callable] = {}
+            self.edges: dict[str, str] = {}
+            self.conditional_edges: dict[str, tuple[Callable, dict[str, str]]] = {}
+            self.entry_point: str = "vision"
+
+        def add_node(self, name: str, fn: Callable):
+            self.nodes[name] = fn
+
+        def set_entry_point(self, name: str):
+            self.entry_point = name
+
+        def add_edge(self, start: str, end: str):
+            self.edges[start] = end
+
+        def add_conditional_edges(self, source: str, path: Callable, path_map: dict[str, str]):
+            self.conditional_edges[source] = (path, path_map)
+
+        def compile(self):
+            class CompiledWorkflow:
+                def __init__(self, parent: StateGraph):
+                    self.parent = parent
+
+                def invoke(self, initial_state: dict[str, Any]) -> dict[str, Any]:
+                    state = dict(initial_state)
+                    current_node = self.parent.entry_point
+                    while current_node and current_node != END:
+                        fn = self.parent.nodes[current_node]
+                        updates = fn(state)
+                        if isinstance(updates, dict):
+                            state.update(updates)
+
+                        if current_node in self.parent.conditional_edges:
+                            path_fn, path_map = self.parent.conditional_edges[current_node]
+                            next_key = path_fn(state)
+                            current_node = path_map.get(next_key, END)
+                        elif current_node in self.parent.edges:
+                            current_node = self.parent.edges[current_node]
+                        else:
+                            break
+                    return state
+            return CompiledWorkflow(self)
 
 from retinaguard.agents.audit_agent import AuditAgent
 from retinaguard.agents.guideline_agent import GuidelineAgent

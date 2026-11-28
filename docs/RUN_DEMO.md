@@ -7,7 +7,7 @@
 
 ## 1. Prerequisites
 
-- **Python**: 3.11+
+- **Python**: 3.11 to 3.14 — **Python 3.15 is not yet supported** because `onnxruntime` has no `cp315` Windows wheel on PyPI as of November 2026. Install Python 3.11, 3.12, 3.13, or 3.14 from [python.org](https://www.python.org/downloads/).
 - **Node.js**: 20+ (with `npm`)
 - **Git**
 - Optional: **Docker & Docker Compose** (for containerized deployment)
@@ -78,13 +78,18 @@ cp ml/exports/retinaguard_dr_v1.onnx models/retinaguard_dr_v1.onnx
 ### Option A: Local Development (Recommended for quick testing)
 
 **Terminal 1 — Backend (FastAPI):**
-```bash
-# Install backend dependencies in your active Python environment
-pip install -e "./backend[dev]"
+```powershell
+# Install backend dependencies (requires Python 3.11–3.14)
+py -3.14 -m pip install -e "./backend[dev]"
 
 # Start backend server on port 8000
-uvicorn retinaguard.api.main:app --host 0.0.0.0 --port 8000 --reload
+py -3.14 -m uvicorn retinaguard.api.main:app --reload --host 0.0.0.0 --port 8000
 ```
+
+> [!IMPORTANT]
+> Use `py -3.14` (Windows Py launcher) to ensure onnxruntime and all wheels load correctly.
+> On Linux/macOS substitute `python3.14` for `py -3.14`.
+> **Do not use Python 3.15** — `onnxruntime` has no cp315 Windows wheel yet.
 Wait until you see:
 ```
 INFO:     Application startup complete.
@@ -179,13 +184,13 @@ Run all automated verification tests locally:
 
 ```bash
 # 1. Backend tests (FastAPI, auth, PDF, audit ledger, clinical rules)
-python -m pytest backend/tests/ -v
+py -3.14 -m pytest backend/tests/ -v
 
 # 2. End-to-end smoke test (3 real images, PDF generation, audit check)
-python -m pytest backend/tests/test_e2e_smoke.py -v
+py -3.14 -m pytest backend/tests/test_e2e_smoke.py -v
 
 # 3. Machine Learning pipeline tests (export, evaluation, OOD detection)
-python -m pytest ml/tests/ -v
+py -3.14 -m pytest ml/tests/ -v
 
 # 4. Frontend DOM component tests
 cd frontend
@@ -202,8 +207,8 @@ RetinaGuard uses GitHub Actions (`.github/workflows/ci.yml`) to enforce clinical
 2. Click on the latest workflow run named **RetinaGuard CI**.
 3. You will see 6 dedicated jobs:
    - **`Lint & Style Checks`**: Verifies backend and ML code formatting using `ruff check` and `ruff format`.
-   - **`Backend Test Suite`**: Runs all backend unit, integration, and security tests under Python 3.11.
-   - **`ML Test Suite`**: Validates PyTorch/ONNX inference, quality metrics, and rules engine under Python 3.11.
+   - **`Backend Test Suite`**: Runs all backend unit, integration, and security tests under Python 3.11–3.14.
+   - **`ML Test Suite`**: Validates PyTorch/ONNX inference, quality metrics, and rules engine under Python 3.11–3.14.
    - **`Frontend Test Suite`**: Runs Node.js 20 DOM tests (`npm test`) covering ResultCard, UncertainCard, LoginPage, and ReviewDetail.
    - **`Dependency Security Scan`**: Audits Python packages (`pip-audit`) and npm dependencies (`npm audit`) for known CVEs.
    - **`Docker Build & Health Check`**: On pushes to `main`, builds the container stack, launches services with `docker compose up -d`, and validates HTTP 200 on `GET /health`.

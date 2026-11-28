@@ -1,4 +1,6 @@
-.PHONY: help install test test-backend test-ml test-frontend lint format run-backend run-frontend docker-up docker-down data-aptos data-verify data-idrid
+.PHONY: help install test test-backend test-ml test-frontend lint format run run-backend run-frontend docker-up docker-down data-aptos data-verify data-idrid
+
+PYTHON ?= py -3.14
 
 help:
 	@echo "RetinaGuard Automation Commands:"
@@ -49,8 +51,10 @@ data-idrid:
 	python ml/scripts/prepare_idrid.py
 	python ml/scripts/verify_idrid.py
 
+run: run-backend
+
 run-backend:
-	uvicorn retinaguard.api.main:app --reload --host 0.0.0.0 --port 8000
+	$(PYTHON) -m uvicorn retinaguard.api.main:app --reload --port 8000
 
 run-frontend:
 	cd frontend && npm run dev

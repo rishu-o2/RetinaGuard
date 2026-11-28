@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from retinaguard.core.config import _find_repo_root
+from retinaguard.services.advice import generate_patient_advice
 
 logger = logging.getLogger("retinaguard.services.pdf")
 
@@ -325,11 +326,12 @@ class PDFReportService:
         grade = result_json.get("grade")
         grade_label_key = "grade_label_hi" if is_hi else "grade_label_en"
         grade_label = result_json.get(grade_label_key) or result_json.get("grade_label_en", "Unknown")
-        urgency = result_json.get("urgency", "ROUTINE")
-        follow_up = result_json.get("follow_up_interval_months", "N/A")
+        is_uncertain = result_json.get("is_uncertain", False) or result_json.get("referral") == "UNCERTAIN"
+        urgency = "n/a (clinician review)" if is_uncertain else result_json.get("urgency", "ROUTINE")
+        follow_up = "None" if is_uncertain else f"{result_json.get('follow_up_interval_months', 'N/A')} month(s)"
         referral = result_json.get("referral", "")
 
-        urgency_colour = _urgency_colour(str(urgency))
+        urgency_colour = colors.HexColor("#64748b") if is_uncertain else _urgency_colour(str(result_json.get("urgency", "ROUTINE")))
 
         result_data = [
             [
@@ -344,15 +346,20 @@ class PDFReportService:
                     value_style,
                 ),
             ],
-            [
-                Paragraph("Follow-up Interval", label_style),
-                Paragraph(f"{follow_up} month(s)", value_style),
-            ],
+        ]
+        if not is_uncertain:
+            result_data.append(
+                [
+                    Paragraph("Follow-up Interval", label_style),
+                    Paragraph(str(follow_up), value_style),
+                ]
+            )
+        result_data.append(
             [
                 Paragraph("Referral Decision", label_style),
                 Paragraph(str(referral), value_style),
-            ],
-        ]
+            ]
+        )
         result_table = Table(result_data, colWidths=[col_w * 0.4, col_w * 1.6])
         result_table.setStyle(
             TableStyle(
@@ -369,6 +376,71 @@ class PDFReportService:
         )
         story.append(result_table)
         story.append(Spacer(1, 0.4 * cm))
+
+        # ── 4b. Patient-facing advice sections ──────────────────────────────
+        advice = generate_patient_advice(
+            grade=result_json.get("grade"),
+            urgency=result_json.get("urgency", "ROUTINE"),
+            follow_up_interval_months=result_json.get("follow_up_interval_months"),
+            is_uncertain=result_json.get("is_uncertain", False),
+            language=language,
+        )
+
+        body_style = ParagraphStyle(
+            "RGAdviceBody",
+            fontName=body_font,
+            fontSize=9,
+            leading=14,
+            spaceAfter=4,
+        )
+
+        # What this means
+        story.append(Paragraph("WHAT THIS MEANS", section_head_style))
+        story.append(Paragraph(advice.meaning.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"), body_style))
+        story.append(Spacer(1, 0.3 * cm))
+
+        # What to do next (numbered steps)
+        if advice.next_steps:
+            story.append(Paragraph("WHAT TO DO NEXT", section_head_style))
+            for i, step in enumerate(advice.next_steps, 1):
+                safe_step = step.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                story.append(Paragraph(f"{i}. {safe_step}", body_style))
+            story.append(Spacer(1, 0.3 * cm))
+
+        # Warning signs (red-outlined box)
+        if advice.warning_signs:
+            story.append(Paragraph("WARNING SIGNS — SEEK SAME-DAY CARE", section_head_style))
+            ws_lines = [advice.warning_signs_lead_in] + [f"• {s}" for s in advice.warning_signs]
+            ws_text = "<br/>".join(
+                s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                for s in ws_lines
+            )
+            ws_para = Paragraph(ws_text, ParagraphStyle(
+                "RGWarn",
+                fontName=body_font,
+                fontSize=9,
+                leading=14,
+                textColor=colors.HexColor("#7f1d1d"),
+            ))
+            ws_table = Table([[ws_para]], colWidths=[doc.width])
+            ws_table.setStyle(TableStyle([
+                ("BOX", (0, 0), (-1, -1), 1.5, colors.HexColor("#dc2626")),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fff5f5")),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ]))
+            story.append(ws_table)
+            story.append(Spacer(1, 0.3 * cm))
+
+        # Healthy habits (only if non-empty, i.e. non-emergency)
+        if advice.healthy_habits:
+            story.append(Paragraph("HEALTHY HABITS", section_head_style))
+            for habit in advice.healthy_habits:
+                safe_habit = habit.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                story.append(Paragraph(f"• {safe_habit}", body_style))
+            story.append(Spacer(1, 0.3 * cm))
 
         # ── 5. Report text ───────────────────────────────────────────────────
         report_text = result_json.get("report_text", "")

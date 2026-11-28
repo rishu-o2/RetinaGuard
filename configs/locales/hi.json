@@ -29,5 +29,63 @@
   "warnings": {
     "decision_support_only": "रेटिनागार्ड केवल डॉक्टर की सहायता हेतु एक निर्णय-समर्थन प्रणाली है, यह स्वचालित निदान नहीं है। सभी निष्कर्षों की पुष्टि चिकित्सक द्वारा की जानी चाहिए।",
     "quality_failure": "तस्वीर की गुणवत्ता सटीक जांच के लिए पर्याप्त नहीं है। कृपया दोबारा तस्वीर लें या प्रत्यक्ष रूप से जांच कराएं।"
+  },
+  "patient_advice": {
+    "content_reviewed": false,
+    "review_note": "NEEDS CLINICAL REVIEW",
+    "meaning": {
+      "0": "No signs of diabetic retinopathy were seen in this photo.",
+      "1": "Early, mild changes were seen in the tiny blood vessels of the eye. They usually do not affect vision yet.",
+      "2": "Moderate changes were seen in the blood vessels of the eye. An eye specialist should look at this.",
+      "3": "Severe changes were seen. There is a higher risk of vision loss without treatment, so a specialist should see the patient soon.",
+      "4": "Signs of advanced, sight-threatening disease were seen. This needs urgent attention from an eye specialist.",
+      "uncertain": "This photo could not be assessed reliably."
+    },
+    "next_steps": {
+      "ROUTINE": [
+        "Book your next eye check in {interval}.",
+        "Keep following your doctor's advice on blood sugar and blood pressure.",
+        "Get your eyes checked sooner if your vision changes."
+      ],
+      "SOON": [
+        "See an eye specialist within {interval}.",
+        "Take this report with you.",
+        "Keep following your doctor's advice on blood sugar and blood pressure."
+      ],
+      "PRIORITY": [
+        "See an eye specialist within {interval}.",
+        "Take this report with you.",
+        "Keep following your doctor's advice on blood sugar and blood pressure."
+      ],
+      "URGENT": [
+        "See an eye specialist as soon as possible, within {interval}.",
+        "Take this report with you.",
+        "Keep following your doctor's advice on blood sugar and blood pressure."
+      ],
+      "EMERGENCY": [
+        "See an eye specialist immediately, today if possible.",
+        "Take this report with you."
+      ],
+      "UNCERTAIN": [
+        "Retake the photo in good light with the eye centred, if possible.",
+        "A clinician will review this case.",
+        "Do not rely on this result."
+      ]
+    },
+    "warning_signs": {
+      "lead_in": "If you notice any of these, get eye care the same day, whatever this result says.",
+      "signs": [
+        "Sudden loss or blurring of vision.",
+        "Many new floating spots or dark strings.",
+        "Flashes of light.",
+        "A dark curtain or shadow over part of your vision."
+      ]
+    },
+    "healthy_habits": [
+      "Keep blood sugar, blood pressure and cholesterol under control as your doctor advises.",
+      "Do not smoke.",
+      "Keep attending regular eye checks."
+    ],
+    "footer": "General advice. This tool supports a clinician and is not a diagnosis."
   }
 }

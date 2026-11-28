@@ -20,6 +20,7 @@ from retinaguard.core.models import (
     Urgency,
 )
 from retinaguard.core.logging import get_logger
+from retinaguard.services.advice import generate_patient_advice
 
 logger = get_logger("retinaguard.services.report")
 
@@ -134,6 +135,13 @@ class ReportService:
         cam_formatted = _format_cam(result.camera_type, is_en)
 
         if is_en:
+            if result.is_uncertain:
+                urgency_display = "n/a (clinician review)"
+                follow_up_display = "None (immediate clinician review)"
+            else:
+                urgency_display = urgency_text
+                follow_up_display = f"{result.follow_up_interval_months} month(s)"
+
             lines = [
                 "=" * 60,
                 "  RetinaGuard Diabetic Retinopathy Screening Report",
@@ -149,8 +157,8 @@ class ReportService:
                 f"  DR Grade       : {grade_label}",
                 f"  Confidence     : {f'{result.confidence:.1%}' if result.confidence is not None else 'N/A'}",
                 f"  Referral       : {referral_text}",
-                f"  Urgency        : {urgency_text}",
-                f"  Follow-up in   : {result.follow_up_interval_months} month(s)",
+                f"  Urgency        : {urgency_display}",
+                f"  Follow-up in   : {follow_up_display}",
             ]
             if result.is_uncertain:
                 lines.append(f"  ⚠ Uncertain    : {'; '.join(result.uncertainty_reasons)}")
@@ -164,6 +172,13 @@ class ReportService:
                 "=" * 60,
             ]
         else:
+            if result.is_uncertain:
+                urgency_display_hi = "लागू नहीं (चिकित्सक समीक्षा)"
+                follow_up_display_hi = "कोई नहीं (तत्काल समीक्षा)"
+            else:
+                urgency_display_hi = urgency_text
+                follow_up_display_hi = f"{result.follow_up_interval_months} महीने"
+
             lines = [
                 "=" * 60,
                 "  RetinaGuard मधुमेह रेटिनोपैथी जांच रिपोर्ट",
@@ -179,8 +194,8 @@ class ReportService:
                 f"  DR ग्रेड        : {grade_label}",
                 f"  विश्वास स्तर    : {f'{result.confidence:.1%}' if result.confidence is not None else 'उपलब्ध नहीं'}",
                 f"  रेफरल          : {referral_text}",
-                f"  तात्कालिकता    : {urgency_text}",
-                f"  अनुवर्ती अवधि  : {result.follow_up_interval_months} महीने",
+                f"  तात्कालिकता    : {urgency_display_hi}",
+                f"  अनुवर्ती अवधि  : {follow_up_display_hi}",
             ]
             if result.is_uncertain:
                 lines.append(f"  ⚠ अनिश्चित     : {'; '.join(result.uncertainty_reasons)}")
@@ -226,5 +241,12 @@ class ReportService:
             "trace": getattr(result, "trace", []) or [],
             "disclaimer_en": _DISCLAIMER_EN,
             "disclaimer_hi": _DISCLAIMER_HI,
+            "patient_advice": generate_patient_advice(
+                grade=grade_val,
+                urgency=result.urgency,
+                follow_up_interval_months=result.follow_up_interval_months,
+                is_uncertain=result.is_uncertain,
+                language=getattr(result, "language_requested", "en") or "en",
+            ).model_dump(),
         }
 

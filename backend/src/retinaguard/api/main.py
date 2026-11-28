@@ -174,12 +174,20 @@ def root() -> dict[str, str]:
 
 
 @app.get("/health")
-def health_check() -> dict[str, str]:
+def health_check() -> "dict[str, Any]":
     """Health check endpoint for orchestration, uptime probes, and load balancers."""
+    from retinaguard.api.screen import _get_inference
     logger.info("Health check ping received.")
+    try:
+        inf = _get_inference()
+        model_loaded = inf.is_available
+    except Exception:
+        model_loaded = False
+
     return {
         "status": "healthy",
         "service": "retinaguard-api",
         "version": __version__,
         "country_context": "IN",
+        "model_loaded": model_loaded,
     }

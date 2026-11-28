@@ -349,8 +349,8 @@ export function PipelinePanel({
                       ? `ICDR ${resultPayload.grade}`
                       : "Uncertain"}{" "}
                     | P(referable):{" "}
-                    {resultPayload?.confidence !== null && resultPayload?.confidence !== undefined
-                      ? (resultPayload.confidence * 100).toFixed(1) + "%"
+                    {resultPayload?.p_referable !== null && resultPayload?.p_referable !== undefined
+                      ? (resultPayload.p_referable * 100).toFixed(1) + "%"
                       : "N/A"}
                   </div>
                 </div>
@@ -379,11 +379,17 @@ export function PipelinePanel({
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-300">
-                    Urgency: {resultPayload?.urgency || "ROUTINE"} | Follow-up:{" "}
-                    {resultPayload?.follow_up_interval_months !== null && resultPayload?.follow_up_interval_months !== undefined
-                      ? `${resultPayload.follow_up_interval_months}m`
-                      : "N/A"}{" "}
-                    | Rules: Deterministic
+                    {resultPayload?.is_uncertain || resultPayload?.referral === "UNCERTAIN" ? (
+                      <>Urgency: n/a (clinician review) | Rules: Deterministic</>
+                    ) : (
+                      <>
+                        Urgency: {resultPayload?.urgency || "ROUTINE"} | Follow-up:{" "}
+                        {resultPayload?.follow_up_interval_months !== null && resultPayload?.follow_up_interval_months !== undefined
+                          ? `${resultPayload.follow_up_interval_months}m`
+                          : "N/A"}{" "}
+                        | Rules: Deterministic
+                      </>
+                    )}
                   </div>
                 </div>
 

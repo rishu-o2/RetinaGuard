@@ -200,6 +200,22 @@ class TestScreenEndpoint:
             resp = self._post(png)
             assert resp.status_code == 200
 
+    def test_screen_returns_503_and_saves_nothing_when_model_unavailable(self):
+        png = _make_synthetic_png(512)
+        mock_inf = MagicMock()
+        mock_inf.is_available = False
+        tail_before = client.get("/screen/audit/tail?n=1").json()["entries"]
+        with patch("retinaguard.api.screen._get_inference", return_value=mock_inf):
+            with patch.dict(os.environ, {"ALLOW_ANONYMOUS_SCREENING": "true"}):
+                resp = self._post(png)
+        assert resp.status_code == 503
+        assert (
+            resp.json()["detail"]
+            == "Service unavailable: the AI model could not be loaded. Contact the administrator."
+        )
+        tail_after = client.get("/screen/audit/tail?n=1").json()["entries"]
+        assert tail_after == tail_before
+
 
 # ---------------------------------------------------------------------------
 # ReportService unit tests

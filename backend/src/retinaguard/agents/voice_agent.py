@@ -18,6 +18,7 @@ from typing import Any, Optional
 from retinaguard.agents.state import ScreeningAgentState
 from retinaguard.core.logging import get_logger
 from retinaguard.core.models import ReferralDecision, Urgency
+from retinaguard.services.advice import generate_patient_advice
 
 logger = get_logger("retinaguard.agents.voice")
 
@@ -118,6 +119,19 @@ class VoiceAgent:
                 f"वर्तमान में रेफरल आवश्यक नहीं है। {interval_hi} में अगली नियमित जांच की सलाह दी जाती है। "
                 f"डॉक्टर द्वारा समीक्षा अनिवार्य है।"
             )
+
+        # Use advice service for English (and other unified template locales)
+        try:
+            advice = generate_patient_advice(
+                grade=grade_num,
+                urgency=decision.urgency,
+                follow_up_interval_months=interval,
+                is_uncertain=False,
+                language=lang,
+            )
+            return advice.spoken_text
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("VoiceAgent: advice service failed (%s), using fallback text", exc)
 
         # Other supported Indian locales
         if lang not in ("en", "hi"):

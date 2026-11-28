@@ -170,3 +170,28 @@ async def test_pdf_endpoint_download(client: AsyncClient, test_db: AsyncSession)
     assert "attachment;" in resp.headers.get("content-disposition", "")
     assert resp.content.startswith(b"%PDF")
 
+
+def test_pdf_uncertain_shows_na_urgency_and_no_followup():
+    """UNCERTAIN PDF must display 'n/a (clinician review)' for urgency and omit Follow-up Interval."""
+    import io
+    from pypdf import PdfReader
+
+    svc = PDFReportService()
+    sample_result = {
+        "patient_pseudonym_id": "anon-hash-uncertain",
+        "eye_side": "OD",
+        "camera_type": "TABLETOP",
+        "grade": None,
+        "grade_label_en": "UNCERTAIN",
+        "urgency": "PRIORITY",
+        "follow_up_interval_months": 0,
+        "referral": "UNCERTAIN",
+        "is_uncertain": True,
+        "report_text": "Image failed blur check. Please recapture.",
+    }
+    pdf_bytes = svc.generate(screening_id="scr-uncertain-pdf", result_json=sample_result, language="en")
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    extracted = "".join((page.extract_text() or "") for page in reader.pages)
+    assert "n/a (clinician review)" in extracted
+    assert "Follow-up Interval" not in extracted
+

@@ -173,6 +173,15 @@ async def screen_image(
                 "(Set ALLOW_UNREVIEWED_LOCALES=true for local demonstration environments only)."
             ),
         )
+    # ── Check model availability ───────────────────────────────────────────
+    inference_service = _get_inference()
+    if not inference_service.is_available:
+        logger.error("Screening requested but model artifacts/engine unavailable.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service unavailable: the AI model could not be loaded. Contact the administrator.",
+        )
+
     # ── 1. Read & hash ────────────────────────────────────────────────────
     raw_bytes = await image.read()
     if len(raw_bytes) == 0:
