@@ -29,12 +29,10 @@ class VisionAgent:
         quality_service: Optional[QualityGateService] = None,
         ood_service: Optional[OODDetectorService] = None,
         inference_service: Optional[ONNXInferenceService] = None,
-        min_confidence_threshold: float = 0.50,
     ) -> None:
         self.quality_service = quality_service or QualityGateService()
         self.ood_service = ood_service or OODDetectorService()
         self.inference_service = inference_service or ONNXInferenceService()
-        self.min_confidence_threshold = min_confidence_threshold
 
     def __call__(self, state: ScreeningAgentState) -> dict:
         """Run the vision pipeline on the image in state."""
@@ -90,21 +88,9 @@ class VisionAgent:
                 "early_exit": True,
             }
 
-        # Low confidence check
-        if inference_out.confidence < self.min_confidence_threshold:
-            uncertainty_reasons.append(
-                f"Model confidence ({inference_out.confidence:.2f}) below threshold ({self.min_confidence_threshold:.2f})."
-            )
-            return {
-                "quality_result": quality_res,
-                "ood_result": ood_res,
-                "inference_output": inference_out,
-                "is_uncertain": True,
-                "uncertainty_reasons": uncertainty_reasons,
-                "early_exit": True,
-            }
-
         # Vision pipeline passed successfully
+        # NOTE: Confidence gating is the clinical rules engine's responsibility (Gate 2 in engine.py).
+        # VisionAgent only checks quality, OOD, and model availability — not per-grade softmax confidence.
         return {
             "quality_result": quality_res,
             "ood_result": ood_res,

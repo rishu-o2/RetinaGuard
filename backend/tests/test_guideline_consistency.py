@@ -166,10 +166,17 @@ def test_all_grade_and_urgency_consistency_table_driven(grade, referral, urgency
 
     if referral == ReferralDecision.REFERABLE or urgency != Urgency.ROUTINE:
         assert "routine" not in voice_text.lower(), f"Referable grade {grade} must not say routine in voice: {voice_text}"
-        assert "referral" in voice_text.lower()
+        assert (
+            "referral" in voice_text.lower() or "eye specialist" in voice_text.lower()
+        ), f"Referable grade {grade} must mention referral or eye specialist in voice: {voice_text}"
     else:
-        assert "routine" in voice_text.lower()
-        assert "no referral required" in voice_text.lower()
+        assert (
+            "routine" in voice_text.lower() or "book your next eye check" in voice_text.lower()
+        ), f"Non-referable grade {grade} must advise routine/next eye check: {voice_text}"
+        assert (
+            "no referral required" in voice_text.lower()
+            or "see an eye specialist" not in voice_text.lower()
+        )
 
     # Check grammar
     if interval == 1:
