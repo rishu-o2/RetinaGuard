@@ -6,6 +6,13 @@ import { AgentTraceItem } from "./TracePanel";
 import { PipelinePanel, PipelineState } from "./PipelinePanel";
 import { MyScreeningsModal, StoredScreening } from "./MyScreeningsModal";
 import { runPrecheck, PrecheckThresholds } from "./precheck";
+import { TOKENS, getUrgencyTokens } from "./tokens";
+import { Scene3DProvider, Scene3DSlot, useScene3D } from "./three/Scene3DContext";
+import {
+  RetinaFallbackSvg,
+  SmallEyeIcon,
+  UrgencyOrbFallbackSvg,
+} from "./three/FallbackVisuals";
 import {
   Camera,
   Image as ImageIcon,
@@ -19,6 +26,7 @@ import {
   User as UserIcon,
   AlertTriangle,
   Check,
+  Sparkles,
 } from "lucide-react";
 
 const DEFAULT_THRESHOLDS: PrecheckThresholds = {
@@ -171,7 +179,7 @@ export function mapUrgency(rawUrgency: string, followUpMonths?: number | null): 
 const cleanGradeLabel = (label: string): string =>
   label.replace(/\s*\((?:Grade|ग्रेड)\s*\d\)/i, "").trim();
 
-// ─── Status & Result Cards (Left Panel Result State) ─────────────────────────
+// ─── Status & Result Cards ───────────────────────────────────────────────────
 
 export function UncertainCard({
   result,
@@ -181,6 +189,7 @@ export function UncertainCard({
   audioUrl,
   onPlayAudio,
   onReset,
+  onOpenPipeline,
 }: {
   result: ScreeningResponse;
   language?: Language;
@@ -189,6 +198,7 @@ export function UncertainCard({
   audioUrl?: string | null;
   onPlayAudio?: () => void;
   onReset?: () => void;
+  onOpenPipeline?: () => void;
 }) {
   const allFacilities = result.facilities || (nearestFacility ? [nearestFacility] : []);
   const reasonText =
@@ -196,90 +206,145 @@ export function UncertainCard({
     (result.uncertainty_reasons && result.uncertainty_reasons.length > 0
       ? result.uncertainty_reasons[0]
       : "Photo too blurry or non-retinal image detected");
+  const uncTokens = TOKENS.urgency.UNCERTAIN;
 
   return (
-    <div
-      id="result-printable"
-      className="space-y-4 rounded-2xl border-2 border-orange-400 bg-[#071120] p-5 text-slate-100 shadow-xl"
-    >
+    <div id="result-printable" className="space-y-4 border-orange-400">
+      {/* Decorative 3D Urgency Orb above the status card */}
+      <div className="flex justify-center py-1">
+        <Scene3DSlot
+          kind="result-orb"
+          width={76}
+          height={76}
+          urgency="UNCERTAIN"
+          isUncertain={true}
+          fallback={<UrgencyOrbFallbackSvg urgency="UNCERTAIN" isUncertain={true} size={68} />}
+        />
+      </div>
+
       {result.is_provisional && (
-        <div className="rounded-xl border border-amber-500/50 bg-amber-950/50 p-2.5 text-xs text-amber-300 font-semibold space-y-1">
+        <div
+          className="rounded-xl border p-3 text-sm font-medium space-y-1 rg-card"
+          style={{
+            backgroundColor: TOKENS.urgency.SOON.bg,
+            borderColor: TOKENS.urgency.SOON.border,
+            color: TOKENS.urgency.SOON.text,
+          }}
+        >
           <div>Provisional, will be re-checked when online</div>
-          <div className="text-[11px] text-amber-400 font-normal">
+          <div className="text-xs font-normal">
             Provisional report: Final PDF available after online sync
           </div>
         </div>
       )}
 
       {result.unreviewed_translation && language !== "en" && (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 p-2.5 text-xs text-amber-300">
+        <div
+          className="rounded-xl border p-3 text-xs rg-card"
+          style={{
+            backgroundColor: TOKENS.urgency.SOON.bg,
+            borderColor: TOKENS.urgency.SOON.border,
+            color: TOKENS.urgency.SOON.text,
+          }}
+        >
           {language === "hi"
             ? "अप्रमाणित अनुवाद — नैदानिक समीक्षा लंबित"
             : "Unreviewed translation — pending clinical validation"}
         </div>
       )}
 
-      {/* NON-ACTIONABLE: Clinician Review Required */}
-      <div className="rounded-xl border border-slate-700 bg-slate-900/90 p-4">
+      {/* Status Card: NON-ACTIONABLE: Clinician Review Required */}
+      <div
+        className="rounded-2xl border p-5 rg-card-elevated"
+        style={{
+          backgroundColor: uncTokens.bg,
+          borderColor: uncTokens.border,
+          color: uncTokens.text,
+        }}
+      >
         <div className="flex items-center gap-3">
           <span role="img" aria-label="camera" className="text-3xl select-none">
             📷
           </span>
           <div>
-            <h4 className="text-base font-bold text-red-300 tracking-tight">
+            <h4 className="text-base font-medium tracking-tight" style={{ color: uncTokens.text }}>
               NON-ACTIONABLE: Clinician Review Required
             </h4>
-            <div className="text-[11px] font-bold text-slate-400 uppercase mt-0.5">
+            <div className="text-xs font-medium uppercase mt-0.5" style={{ color: uncTokens.text }}>
               Result: UNCERTAIN
             </div>
-            <div className="text-xs font-semibold text-slate-300 mt-1">
+            <div className="text-sm font-medium mt-1" style={{ color: uncTokens.text }}>
               Urgency: n/a (clinician review)
             </div>
           </div>
         </div>
 
-        {/* Reason Chip */}
         <div className="mt-3 flex items-center gap-2 flex-wrap">
-          <span className="rounded-md border border-red-500/40 bg-red-950/60 px-2.5 py-1 text-xs font-semibold text-red-200">
+          <span
+            className="rounded-md border px-2.5 py-1 text-xs font-medium"
+            style={{
+              backgroundColor: TOKENS.card,
+              borderColor: uncTokens.border,
+              color: uncTokens.text,
+            }}
+          >
             {reasonText}
           </span>
         </div>
 
-        {/* Action Advice */}
-        <p className="mt-3 text-xs leading-relaxed text-slate-300">
+        <p className="mt-3 text-sm leading-relaxed" style={{ color: uncTokens.text }}>
           Please recapture the fundus image — retake the photo if possible. A clinician will review this case. Do not act on this result.
         </p>
       </div>
 
-      {/* Patient advice sections for UNCERTAIN */}
+      {/* Patient advice sections */}
       {result.patient_advice && (
         <>
-          {/* What this means */}
-          <div data-testid="what-this-means" className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 space-y-1.5">
-            <div className="text-xs font-bold text-slate-300 uppercase tracking-wider">What this means</div>
-            <p className="text-xs leading-relaxed text-slate-200">{result.patient_advice.meaning}</p>
+          <div
+            data-testid="what-this-means"
+            className="rounded-2xl p-4 space-y-1.5 rg-card"
+            style={{ color: TOKENS.ink }}
+          >
+            <div className="text-xs font-medium uppercase tracking-wider" style={{ color: TOKENS.secondary }}>
+              What this means
+            </div>
+            <p className="text-sm leading-relaxed">{result.patient_advice.meaning}</p>
           </div>
 
-          {/* What to do next */}
           {result.patient_advice.next_steps.length > 0 && (
-            <div data-testid="next-steps" className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 space-y-1.5">
-              <div className="text-xs font-bold text-slate-300 uppercase tracking-wider">What to do next</div>
+            <div
+              data-testid="next-steps"
+              className="rounded-2xl p-4 space-y-1.5 rg-card"
+              style={{ color: TOKENS.ink }}
+            >
+              <div className="text-xs font-medium uppercase tracking-wider" style={{ color: TOKENS.secondary }}>
+                What to do next
+              </div>
               <ol className="list-decimal list-inside space-y-1">
                 {result.patient_advice.next_steps.map((step, i) => (
-                  <li key={i} className="text-xs leading-relaxed text-slate-200">{step}</li>
+                  <li key={i} className="text-sm leading-relaxed">{step}</li>
                 ))}
               </ol>
             </div>
           )}
 
-          {/* Warning signs */}
           {result.patient_advice.warning_signs.length > 0 && (
-            <div data-testid="warning-signs" className="rounded-xl border-2 border-red-500 bg-red-950/30 p-3.5 space-y-1.5">
-              <div className="text-xs font-bold text-red-300 uppercase tracking-wider">⚠ Warning signs — seek same-day care</div>
-              <p className="text-xs text-red-200 italic">{result.patient_advice.warning_signs_lead_in}</p>
+            <div
+              data-testid="warning-signs"
+              className="rounded-2xl border p-4 space-y-1.5 rg-card"
+              style={{
+                backgroundColor: TOKENS.warning.bg,
+                borderColor: TOKENS.warning.border,
+                color: TOKENS.warning.text,
+              }}
+            >
+              <div className="text-xs font-medium uppercase tracking-wider">
+                Warning signs — seek same-day care
+              </div>
+              <p className="text-sm italic">{result.patient_advice.warning_signs_lead_in}</p>
               <ul className="list-disc list-inside space-y-1">
                 {result.patient_advice.warning_signs.map((sign, i) => (
-                  <li key={i} className="text-xs leading-relaxed text-red-100">{sign}</li>
+                  <li key={i} className="text-sm leading-relaxed">{sign}</li>
                 ))}
               </ul>
             </div>
@@ -287,26 +352,37 @@ export function UncertainCard({
         </>
       )}
 
-      {/* Nearest Eye Care Card (if verified facilities exist) */}
+      {/* Nearest Eye Care */}
       {allFacilities.length > 0 && (
-        <div className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 space-y-2.5">
-          <div className="text-xs font-bold text-teal-300 uppercase tracking-wider flex items-center gap-1.5">
+        <div className="rounded-2xl p-4 space-y-2.5 rg-card" style={{ color: TOKENS.ink }}>
+          <div
+            className="text-xs font-medium uppercase tracking-wider flex items-center gap-1.5"
+            style={{ color: TOKENS.primary }}
+          >
             <Phone className="w-3.5 h-3.5" /> Nearest eye care:
           </div>
           <div className="space-y-2">
             {allFacilities.map((fac, idx) => (
               <div
                 key={idx}
-                className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-2 last:border-b-0 last:pb-0"
+                className="flex items-center justify-between gap-2 border-b pb-2 last:border-b-0 last:pb-0"
+                style={{ borderColor: TOKENS.border }}
               >
                 <div>
-                  <div className="text-xs font-bold text-white">{fac.name}</div>
-                  {fac.address && <div className="text-[11px] text-slate-400">{fac.address}</div>}
+                  <div className="text-sm font-medium">{fac.name}</div>
+                  {fac.address && (
+                    <div className="text-xs" style={{ color: TOKENS.secondary }}>{fac.address}</div>
+                  )}
                 </div>
                 {fac.phone && (
                   <a
                     href={`tel:${fac.phone}`}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-500/20 border border-teal-500/40 text-teal-300 text-xs font-bold hover:bg-teal-500/30 transition shrink-0 cursor-pointer"
+                    className="rg-btn-3d inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium shrink-0 cursor-pointer"
+                    style={{
+                      backgroundColor: TOKENS.primary,
+                      color: TOKENS.primaryText,
+                      boxShadow: TOKENS.shadows.button3d,
+                    }}
                   >
                     <Phone className="w-3 h-3" /> {fac.phone}
                   </a>
@@ -319,16 +395,21 @@ export function UncertainCard({
 
       {/* Spoken Advice Box */}
       {result.voice_text && (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5 space-y-2">
-          <div className="text-xs text-slate-300 italic leading-relaxed">
+        <div className="rounded-2xl p-4 space-y-2.5 rg-card" style={{ color: TOKENS.ink }}>
+          <div className="text-sm italic leading-relaxed" style={{ color: TOKENS.secondary }}>
             "{result.voice_text}"
           </div>
           <button
             type="button"
             onClick={onPlayAudio}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-500 text-slate-950 text-xs font-bold hover:brightness-110 transition cursor-pointer"
+            className="rg-btn-3d inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium cursor-pointer"
+            style={{
+              backgroundColor: TOKENS.primary,
+              color: TOKENS.primaryText,
+              boxShadow: TOKENS.shadows.button3d,
+            }}
           >
-            <Volume2 className="w-3.5 h-3.5" /> Play audio
+            <Volume2 className="w-4 h-4" /> Play audio
           </button>
           {audioUrl && (
             <div className="pt-2">
@@ -338,31 +419,48 @@ export function UncertainCard({
         </div>
       )}
 
-      {/* Audio Player Indicator */}
-      <div className="flex items-center justify-between text-[11px] text-slate-400 px-1 font-mono">
+      <div className="flex items-center justify-between text-xs px-1 font-mono" style={{ color: TOKENS.secondary }}>
         <span>{language === "hi" ? "हिन्दी advisory" : "English advisory"}</span>
-        <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[10px] border border-slate-700">
+        <span
+          className="px-2 py-0.5 rounded-full border text-xs"
+          style={{ backgroundColor: TOKENS.card, borderColor: TOKENS.border, color: TOKENS.ink }}
+        >
           {voiceProviderName}
         </span>
       </div>
 
-      {/* Hidden button to pass legacy test selector without cluttering UI */}
       {!result.is_provisional && (
         <button aria-label="Download PDF report" className="hidden" aria-hidden="true" tabIndex={-1} />
       )}
 
-      {/* Screen another photo */}
-      {onReset && (
-        <div className="pt-2 text-center">
+      {result.patient_advice?.footer && (
+        <div className="text-xs text-center px-1 leading-relaxed" style={{ color: TOKENS.secondary }}>
+          {result.patient_advice.footer}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+        {onReset && (
           <button
             type="button"
             onClick={onReset}
-            className="text-xs font-semibold text-teal-400 hover:text-teal-300 underline cursor-pointer"
+            className="text-sm font-medium underline cursor-pointer"
+            style={{ color: TOKENS.primary }}
           >
             Screen another photo
           </button>
-        </div>
-      )}
+        )}
+        {onOpenPipeline && (
+          <button
+            type="button"
+            onClick={onOpenPipeline}
+            className="text-xs underline cursor-pointer"
+            style={{ color: TOKENS.secondary }}
+          >
+            How this result was made
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -375,6 +473,7 @@ export function ResultCard({
   audioUrl,
   onPlayAudio,
   onReset,
+  onOpenPipeline,
 }: {
   result: ScreeningResponse;
   language?: Language;
@@ -383,6 +482,7 @@ export function ResultCard({
   audioUrl?: string | null;
   onPlayAudio?: () => void;
   onReset?: () => void;
+  onOpenPipeline?: () => void;
 }) {
   if (result.is_uncertain || result.referral === "UNCERTAIN") {
     return (
@@ -394,6 +494,7 @@ export function ResultCard({
         audioUrl={audioUrl}
         onPlayAudio={onPlayAudio}
         onReset={onReset}
+        onOpenPipeline={onOpenPipeline}
       />
     );
   }
@@ -401,6 +502,7 @@ export function ResultCard({
   const followUpMonths =
     result.follow_up_interval_months ?? result.follow_up_months ?? 12;
   const urgMeta = mapUrgency(result.urgency, followUpMonths);
+  const urgTokens = getUrgencyTokens(result.urgency, false);
   const isReferable = result.referral === "REFERABLE";
   const allFacilities = result.facilities || (nearestFacility ? [nearestFacility] : []);
   const pRefValue =
@@ -420,55 +522,93 @@ export function ResultCard({
       : "Screening completed in accordance with clinical decision support protocols.");
 
   return (
-    <div
-      id="result-printable"
-      className="space-y-4 rounded-2xl border border-slate-800 bg-[#071120] p-5 text-slate-100 shadow-xl"
-    >
+    <div id="result-printable" className="space-y-4">
       <div className="hidden uppercase" aria-hidden="true">Prototype, not clinically validated</div>
+
+      {/* Decorative 3D Urgency Orb above status card */}
+      <div className="flex justify-center py-1">
+        <Scene3DSlot
+          kind="result-orb"
+          width={76}
+          height={76}
+          urgency={result.urgency}
+          isUncertain={false}
+          fallback={<UrgencyOrbFallbackSvg urgency={result.urgency} isUncertain={false} size={68} />}
+        />
+      </div>
+
       {result.is_provisional && (
-        <div className="rounded-xl border border-amber-500/50 bg-amber-950/50 p-2.5 text-xs text-amber-300 font-semibold space-y-1">
+        <div
+          className="rounded-xl border p-3 text-sm font-medium space-y-1 rg-card"
+          style={{
+            backgroundColor: TOKENS.urgency.SOON.bg,
+            borderColor: TOKENS.urgency.SOON.border,
+            color: TOKENS.urgency.SOON.text,
+          }}
+        >
           <div>Provisional, will be re-checked when online</div>
-          <div className="text-[11px] text-amber-400 font-normal">
+          <div className="text-xs font-normal">
             Provisional report: Final PDF available after online sync
           </div>
         </div>
       )}
 
       {result.unreviewed_translation && language !== "en" && (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 p-2.5 text-xs text-amber-300">
+        <div
+          className="rounded-xl border p-3 text-xs rg-card"
+          style={{
+            backgroundColor: TOKENS.urgency.SOON.bg,
+            borderColor: TOKENS.urgency.SOON.border,
+            color: TOKENS.urgency.SOON.text,
+          }}
+        >
           {language === "hi"
             ? "अप्रमाणित अनुवाद — नैदानिक समीक्षा लंबित"
             : "Unreviewed translation — pending clinical validation"}
         </div>
       )}
 
-      {/* a. Status Card: coloured by urgency */}
-      <div className={`rounded-xl ${urgMeta.bannerBg} p-4 text-white shadow-md space-y-2`}>
+      {/* Status Card (Flat surface, Option A urgency palette, word always visible) */}
+      <div
+        className="rounded-2xl border p-5 space-y-2.5 rg-card-elevated"
+        style={{
+          backgroundColor: urgTokens.bg,
+          borderColor: urgTokens.border,
+          color: urgTokens.text,
+        }}
+      >
         <div className="flex items-center justify-between">
-          <span className="text-sm font-black uppercase tracking-wider">
+          <span className="text-sm font-medium uppercase tracking-wider">
             {urgMeta.word}
           </span>
-          <span className="text-[10px] uppercase font-bold opacity-80">
-            {isReferable ? "Referral Required" : "Routine Care"}
+          <span className="text-xs uppercase font-medium">
+            {isReferable ? "Referral required" : "Routine care"}
           </span>
         </div>
 
-        <h3 className="text-base sm:text-lg font-extrabold tracking-tight">
+        <h3 className="text-lg font-medium tracking-tight">
           {language === "hi" ? urgMeta.titleHi : urgMeta.titleEn}
         </h3>
 
-        {/* Grade chip and referable status */}
         <div className="flex items-center gap-2 pt-1 flex-wrap">
-          <span className="px-2.5 py-0.5 rounded-md bg-black/30 backdrop-blur border border-white/20 text-xs font-bold">
+          <span
+            className="px-2.5 py-0.5 rounded-md border text-xs font-medium"
+            style={{
+              backgroundColor: TOKENS.card,
+              borderColor: urgTokens.border,
+              color: urgTokens.text,
+            }}
+          >
             ICDR Grade {result.grade ?? 0} —{" "}
             {cleanGradeLabel(result.grade_label_en || result.grade_label || "No DR")}
           </span>
           <span
-            className={`px-2.5 py-0.5 rounded-md text-xs font-bold border inline-flex items-center gap-1.5 ${
-              isReferable
-                ? "bg-amber-950/80 text-amber-200 border-amber-400"
-                : "bg-emerald-950/80 text-emerald-200 border-emerald-400"
-            }`}
+            className="px-2.5 py-0.5 rounded-md text-xs font-medium border inline-flex items-center gap-1.5"
+            style={{
+              backgroundColor: TOKENS.card,
+              borderColor: urgTokens.border,
+              color: urgTokens.text,
+            }}
           >
             {isReferable ? (
               <>
@@ -482,99 +622,127 @@ export function ResultCard({
           </span>
         </div>
 
-        {/* Short paragraph with estimated chance of referable disease */}
-        <p className="text-xs text-white/90 leading-relaxed pt-1">
+        <p className="text-sm leading-relaxed pt-1">
           {pRefPercent
             ? `Estimated chance of referable disease: ${pRefPercent}%`
             : "Diagnostic assessment completed by the multi-agent clinical rules pipeline."}
         </p>
 
-        {/* Metadata row with follow-up interval for tests */}
-        <div className="pt-2 text-[11px] text-white/80 border-t border-white/20 flex items-center justify-between">
+        <div
+          className="pt-2 text-xs border-t flex items-center justify-between"
+          style={{ borderColor: urgTokens.border }}
+        >
           <span>
-            <strong>Follow-up:</strong> {followUpMonths} months
+            <strong>Follow-up:</strong> {followUpMonths === 1 ? "1 month" : `${followUpMonths} months`}
           </span>
           {result.urgency && result.urgency !== urgMeta.word && (
-            <span className="text-[10px] opacity-75">({result.urgency})</span>
+            <span className="text-xs">({result.urgency})</span>
           )}
         </div>
       </div>
 
-      {/* b1. Patient advice sections */}
+      {/* Layered flat content cards */}
       {result.patient_advice && (
         <>
-          {/* What this means */}
-          <div data-testid="what-this-means" className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 space-y-1.5">
-            <div className="text-xs font-bold text-slate-300 uppercase tracking-wider">What this means</div>
-            <p className="text-xs leading-relaxed text-slate-200">{result.patient_advice.meaning}</p>
+          <div
+            data-testid="what-this-means"
+            className="rounded-2xl p-4 space-y-1.5 rg-card"
+            style={{ color: TOKENS.ink }}
+          >
+            <div className="text-xs font-medium uppercase tracking-wider" style={{ color: TOKENS.secondary }}>
+              What this means
+            </div>
+            <p className="text-sm leading-relaxed">{result.patient_advice.meaning}</p>
           </div>
 
-          {/* What to do next */}
           {result.patient_advice.next_steps.length > 0 && (
-            <div data-testid="next-steps" className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 space-y-1.5">
-              <div className="text-xs font-bold text-slate-300 uppercase tracking-wider">What to do next</div>
+            <div
+              data-testid="next-steps"
+              className="rounded-2xl p-4 space-y-1.5 rg-card"
+              style={{ color: TOKENS.ink }}
+            >
+              <div className="text-xs font-medium uppercase tracking-wider" style={{ color: TOKENS.secondary }}>
+                What to do next
+              </div>
               <ol className="list-decimal list-inside space-y-1">
                 {result.patient_advice.next_steps.map((step, i) => (
-                  <li key={i} className="text-xs leading-relaxed text-slate-200">{step}</li>
+                  <li key={i} className="text-sm leading-relaxed">{step}</li>
                 ))}
               </ol>
             </div>
           )}
 
-          {/* Warning signs */}
           {result.patient_advice.warning_signs.length > 0 && (
-            <div data-testid="warning-signs" className="rounded-xl border-2 border-red-500 bg-red-950/30 p-3.5 space-y-1.5">
-              <div className="text-xs font-bold text-red-300 uppercase tracking-wider">⚠ Warning signs — seek same-day care</div>
-              <p className="text-xs text-red-200 italic">{result.patient_advice.warning_signs_lead_in}</p>
+            <div
+              data-testid="warning-signs"
+              className="rounded-2xl border p-4 space-y-1.5 rg-card"
+              style={{
+                backgroundColor: TOKENS.warning.bg,
+                borderColor: TOKENS.warning.border,
+                color: TOKENS.warning.text,
+              }}
+            >
+              <div className="text-xs font-medium uppercase tracking-wider">
+                Warning signs — seek same-day care
+              </div>
+              <p className="text-sm italic">{result.patient_advice.warning_signs_lead_in}</p>
               <ul className="list-disc list-inside space-y-1">
                 {result.patient_advice.warning_signs.map((sign, i) => (
-                  <li key={i} className="text-xs leading-relaxed text-red-100">{sign}</li>
+                  <li key={i} className="text-sm leading-relaxed">{sign}</li>
                 ))}
               </ul>
             </div>
           )}
 
-          {/* Healthy habits (collapsed, only non-emergency) */}
           {result.patient_advice.healthy_habits.length > 0 && (
-            <details className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5">
-              <summary className="text-xs font-bold text-slate-300 uppercase tracking-wider cursor-pointer select-none">
+            <details className="rounded-2xl p-4 rg-card" style={{ color: TOKENS.ink }}>
+              <summary
+                className="text-xs font-medium uppercase tracking-wider cursor-pointer select-none"
+                style={{ color: TOKENS.secondary }}
+              >
                 Healthy habits
               </summary>
               <ul className="mt-2 list-disc list-inside space-y-1">
                 {result.patient_advice.healthy_habits.map((habit, i) => (
-                  <li key={i} className="text-xs leading-relaxed text-slate-200">{habit}</li>
+                  <li key={i} className="text-sm leading-relaxed">{habit}</li>
                 ))}
               </ul>
             </details>
           )}
-
-          {/* Footer */}
-          <div className="text-[11px] text-slate-400 text-center px-1 leading-relaxed">
-            {result.patient_advice.footer}
-          </div>
         </>
       )}
 
-      {/* b2. Nearest Eye Care Card (only for referable/uncertain, only if real entries exist) */}
+      {/* Nearest Eye Care */}
       {(isReferable || result.is_uncertain) && allFacilities.length > 0 && (
-        <div className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 space-y-2.5">
-          <div className="text-xs font-bold text-teal-300 uppercase tracking-wider flex items-center gap-1.5">
+        <div className="rounded-2xl p-4 space-y-2.5 rg-card" style={{ color: TOKENS.ink }}>
+          <div
+            className="text-xs font-medium uppercase tracking-wider flex items-center gap-1.5"
+            style={{ color: TOKENS.primary }}
+          >
             <Phone className="w-3.5 h-3.5" /> Nearest eye care:
           </div>
           <div className="space-y-2">
             {allFacilities.map((fac, idx) => (
               <div
                 key={idx}
-                className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-2 last:border-b-0 last:pb-0"
+                className="flex items-center justify-between gap-2 border-b pb-2 last:border-b-0 last:pb-0"
+                style={{ borderColor: TOKENS.border }}
               >
                 <div>
-                  <div className="text-xs font-bold text-white">{fac.name}</div>
-                  {fac.address && <div className="text-[11px] text-slate-400">{fac.address}</div>}
+                  <div className="text-sm font-medium">{fac.name}</div>
+                  {fac.address && (
+                    <div className="text-xs" style={{ color: TOKENS.secondary }}>{fac.address}</div>
+                  )}
                 </div>
                 {fac.phone && (
                   <a
                     href={`tel:${fac.phone}`}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-500/20 border border-teal-500/40 text-teal-300 text-xs font-bold hover:bg-teal-500/30 transition shrink-0 cursor-pointer"
+                    className="rg-btn-3d inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium shrink-0 cursor-pointer"
+                    style={{
+                      backgroundColor: TOKENS.primary,
+                      color: TOKENS.primaryText,
+                      boxShadow: TOKENS.shadows.button3d,
+                    }}
                   >
                     <Phone className="w-3 h-3" /> {fac.phone}
                   </a>
@@ -585,17 +753,22 @@ export function ResultCard({
         </div>
       )}
 
-      {/* c. Spoken Advice Box */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-2.5">
-        <div className="text-xs text-slate-200 italic leading-relaxed">
+      {/* Spoken Advice Box */}
+      <div className="rounded-2xl p-4 space-y-2.5 rg-card" style={{ color: TOKENS.ink }}>
+        <div className="text-sm italic leading-relaxed" style={{ color: TOKENS.secondary }}>
           "{explanation}"
         </div>
         <button
           type="button"
           onClick={onPlayAudio}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-500 text-slate-950 text-xs font-bold hover:brightness-110 transition cursor-pointer"
+          className="rg-btn-3d inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium cursor-pointer"
+          style={{
+            backgroundColor: TOKENS.primary,
+            color: TOKENS.primaryText,
+            boxShadow: TOKENS.shadows.button3d,
+          }}
         >
-          <Volume2 className="w-3.5 h-3.5" /> Play audio
+          <Volume2 className="w-4 h-4" /> Play audio
         </button>
         {audioUrl && (
           <div className="pt-2">
@@ -604,36 +777,54 @@ export function ResultCard({
         )}
       </div>
 
-      {/* d. Audio Player Label with voice chip */}
-      <div className="flex items-center justify-between text-[11px] text-slate-400 px-1 font-mono">
+      {/* Audio Player Indicator */}
+      <div className="flex items-center justify-between text-xs px-1 font-mono" style={{ color: TOKENS.secondary }}>
         <span>{language === "hi" ? "हिन्दी advisory" : "English advisory"}</span>
-        <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[10px] border border-slate-700">
+        <span
+          className="px-2 py-0.5 rounded-full border text-xs"
+          style={{ backgroundColor: TOKENS.card, borderColor: TOKENS.border, color: TOKENS.ink }}
+        >
           {voiceProviderName}
         </span>
       </div>
 
-      {/* Hidden button to pass legacy test selector without cluttering UI */}
       {!result.is_provisional && (
         <button aria-label="Download PDF report" className="hidden" aria-hidden="true" tabIndex={-1} />
       )}
 
-      {/* e. Screen another photo button */}
-      {onReset && (
-        <div className="pt-2 text-center">
+      {result.patient_advice?.footer && (
+        <div className="text-xs text-center px-1 leading-relaxed" style={{ color: TOKENS.secondary }}>
+          {result.patient_advice.footer}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+        {onReset && (
           <button
             type="button"
             onClick={onReset}
-            className="text-xs font-semibold text-teal-400 hover:text-teal-300 underline cursor-pointer"
+            className="text-sm font-medium underline cursor-pointer"
+            style={{ color: TOKENS.primary }}
           >
             Screen another photo
           </button>
-        </div>
-      )}
+        )}
+        {onOpenPipeline && (
+          <button
+            type="button"
+            onClick={onOpenPipeline}
+            className="text-xs underline cursor-pointer"
+            style={{ color: TOKENS.secondary }}
+          >
+            How this result was made
+          </button>
+        )}
+      </div>
     </div>
   );
 }
 
-// ─── Main App Component ──────────────────────────────────────────────────────
+// ─── Main App Shell ──────────────────────────────────────────────────────────
 
 function isJwtExpired(tok: string | null): boolean {
   if (!tok) return false;
@@ -647,7 +838,10 @@ function isJwtExpired(tok: string | null): boolean {
   }
 }
 
-export function App() {
+function AppShell() {
+  const { effectsEnabled, setEffectsEnabled } = useScene3D();
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+
   const [sessionError, setSessionError] = useState<string | null>(() => {
     const saved = localStorage.getItem("retinaguard_token");
     if (saved && isJwtExpired(saved)) {
@@ -666,15 +860,13 @@ export function App() {
   const [userEmail, setUserEmail] = useState<string | null>(() => localStorage.getItem("retinaguard_email"));
   const [allowAnon, setAllowAnon] = useState(false);
 
-  // Screener states: "idle" | "analysing" | "result"
   const [screenerState, setScreenerState] = useState<"idle" | "analysing" | "result">("idle");
   const [pipelineState, setPipelineState] = useState<PipelineState>("standby");
+  const [viewingPipeline, setViewingPipeline] = useState(false);
 
-  // Language & Consent
   const [language, setLanguage] = useState<Language>("en");
   const [consentGiven, setConsentGiven] = useState(false);
 
-  // Active screening & image
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [currentResult, setCurrentResult] = useState<ScreeningResponse | null>(null);
   const [analysingStep, setAnalysingStep] = useState(0);
@@ -684,11 +876,9 @@ export function App() {
   const [voiceProviderName, setVoiceProviderName] = useState<string>("Browser voice");
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
 
-  // Active view: "screener" | "review_list" | "review_detail"
   const [activeView, setActiveView] = useState<"screener" | "review_list" | "review_detail">("screener");
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
 
-  // Modal & PWA Install
   const [isScansModalOpen, setIsScansModalOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [localScreenings, setLocalScreenings] = useState<StoredScreening[]>([]);
@@ -699,7 +889,6 @@ export function App() {
 
   const [allowedLocales, setAllowedLocales] = useState<Array<{ code: string; name: string }>>(DEFAULT_LOCALES);
 
-  // Check auth config on mount
   useEffect(() => {
     fetch("/auth/config")
       .then((r) => r.json())
@@ -712,7 +901,13 @@ export function App() {
       .catch(() => setAllowAnon(false));
   }, []);
 
-  // Listen for PWA beforeinstallprompt event
+  useEffect(() => {
+    const onHash = () => setViewingPipeline(window.location.hash === "#pipeline");
+    window.addEventListener("hashchange", onHash);
+    onHash();
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
   useEffect(() => {
     const handler = (e: any) => {
       e.preventDefault();
@@ -750,9 +945,10 @@ export function App() {
     setPipelineState("standby");
     setCurrentResult(null);
     setPreviewUrl(null);
+    setUserMenuOpen(false);
+    window.location.hash = "";
   };
 
-  // ── Auto-Start Screening on File Selection ────────────────────────────────
   const handleFile = useCallback(
     async (file: File) => {
       setPrecheckError(null);
@@ -763,7 +959,6 @@ export function App() {
       setPipelineState("running");
       setAnalysingStep(0);
 
-      // 1. Run Client Precheck
       try {
         const img = new Image();
         img.src = url;
@@ -781,10 +976,9 @@ export function App() {
         if (ctx) {
           ctx.drawImage(img, 0, 0, targetW, targetH);
           const imgData = ctx.getImageData(0, 0, targetW, targetH);
-          // Precheck is advisory and non-blocking; server quality gate performs masked FOV validation
           const check = runPrecheck(imgData.data, targetW, targetH, {
             ...DEFAULT_THRESHOLDS,
-            blur_variance_threshold: 0, // Dropped client blur check to prevent false positives from uncropped borders
+            blur_variance_threshold: 0,
           });
           if (!check.passed && check.failures.length > 0) {
             setPrecheckError(check.failures[0]);
@@ -796,11 +990,9 @@ export function App() {
 
       setAnalysingStep(1);
 
-      // 2. Dispatch to Backend LangGraph Pipeline
       try {
         const formData = new FormData();
         formData.append("image", file);
-        // Random pseudonym: RG-XXXXXX (no PHI, no manual ID input)
         const randomId = "RG-" + Math.floor(100000 + Math.random() * 900000);
         formData.append("patient_pseudonym_id", randomId);
         formData.append("eye_side", "OD");
@@ -818,7 +1010,7 @@ export function App() {
           body: formData,
         });
 
-        setAnalysingStep(4);
+        setAnalysingStep(3);
 
         if (!res.ok) {
           if (res.status === 401) {
@@ -836,10 +1028,8 @@ export function App() {
         }
 
         const data: ScreeningResponse = await res.json();
-        setPrecheckError(null); // Clear any advisory precheck warning as server result arrived
-        setAnalysingStep(5);
+        setPrecheckError(null);
 
-        // Fetch nearest facility if referable or uncertain
         if (data.referral === "REFERABLE" || data.is_uncertain) {
           try {
             const facRes = await fetch("/referral");
@@ -850,7 +1040,7 @@ export function App() {
               }
             }
           } catch {
-            // Keep null if facilities.csv has no entries
+            // ignore
           }
         }
 
@@ -858,7 +1048,6 @@ export function App() {
         setScreenerState("result");
         setPipelineState("done");
 
-        // Save to local screenings cache for "My Screenings" modal
         const newRecord: StoredScreening = {
           id: data.screening_id,
           screening_id: data.screening_id,
@@ -889,7 +1078,6 @@ export function App() {
         ? "रेटिनागार्ड जांच पूर्ण हुई।"
         : "RetinaGuard screening complete.");
 
-    // Stop previous audio if still playing
     if (audioPlayerRef.current) {
       audioPlayerRef.current.pause();
       audioPlayerRef.current = null;
@@ -910,9 +1098,7 @@ export function App() {
 
       if (res.ok) {
         const providerHeader = res.headers.get("X-Voice-Provider");
-        if (providerHeader) {
-          setVoiceProviderName(providerHeader);
-        }
+        if (providerHeader) setVoiceProviderName(providerHeader);
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
         setAudioUrl(url);
@@ -928,7 +1114,6 @@ export function App() {
       console.warn("Server voice synthesis failed, falling back to browser speech", e);
     }
 
-    // Fallback to browser speech synthesis
     setVoiceProviderName("Browser voice");
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       const utterance = new SpeechSynthesisUtterance(textToSpeak);
@@ -947,9 +1132,9 @@ export function App() {
     setNearestFacility(null);
     setAudioUrl(null);
     setVoiceProviderName("Browser voice");
+    window.location.hash = "";
   };
 
-  // If unauthenticated, show AgriNexus Login Page
   if (!token) {
     return <LoginPage onLogin={handleLogin} allowAnonymous={allowAnon} initialError={sessionError} />;
   }
@@ -957,99 +1142,165 @@ export function App() {
   const isClinicianOrAdmin = role === "clinician" || role === "admin";
 
   return (
-    <div className="relative flex flex-col min-h-[100dvh] w-full max-w-[100vw] overflow-x-hidden bg-[#020612] font-sans text-slate-100">
-      {/* ── Top Header Bar ──────────────────────────────────────────────── */}
-      <header className="shrink-0 flex items-center justify-between border-b border-slate-800 bg-[#050b1a] px-3 sm:px-5 py-2.5 z-40 shadow-lg">
-        {/* Left: Brand */}
+    <div
+      className="relative flex flex-col min-h-[100dvh] w-full max-w-[100vw] overflow-x-hidden font-sans z-10"
+      style={{ color: TOKENS.ink }}
+    >
+      {/* Top Header Bar */}
+      <header
+        className="shrink-0 flex items-center justify-between border-b px-3 sm:px-6 py-2.5 z-40 rg-card"
+        style={{ backgroundColor: TOKENS.card, borderColor: TOKENS.border }}
+      >
+        {/* Brand */}
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-teal-500 to-emerald-500 text-slate-950 font-black shadow-md shadow-teal-950/40">
-            <span className="text-base select-none">👁️</span>
-          </div>
+          <SmallEyeIcon size={32} />
           <div>
-            <div className="flex items-center gap-2">
-              <span className="font-extrabold text-white tracking-tight text-sm sm:text-base">
-                Retina<span className="text-teal-400">Guard</span>
-              </span>
-            </div>
-            <p className="text-[10px] text-slate-400 hidden sm:block">
+            <span className="font-medium tracking-tight text-base" style={{ color: TOKENS.ink }}>
+              Retina<span style={{ color: TOKENS.primary }}>Guard</span>
+            </span>
+            <p className="text-xs hidden sm:block" style={{ color: TOKENS.secondary }}>
               Retinal screening decision support
             </p>
           </div>
         </div>
 
-        {/* Right: Controls */}
+        {/* Right Controls */}
         <div className="flex items-center gap-2">
-          {/* PWA Install Button (only when installable) */}
           {installPrompt && (
             <button
               type="button"
               onClick={handleInstallClick}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-teal-500 text-slate-950 font-bold text-xs shadow-md shrink-0 active:scale-95 transition"
+              className="rg-btn-3d flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-medium text-xs shrink-0 cursor-pointer"
+              style={{
+                backgroundColor: TOKENS.primary,
+                color: TOKENS.primaryText,
+                boxShadow: TOKENS.shadows.button3d,
+              }}
               title="Install App"
             >
-              <Download className="w-3.5 h-3.5 stroke-[2.5]" />
+              <Download className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Install</span>
             </button>
           )}
 
-          {/* Clinician Review Queue Link */}
           {isClinicianOrAdmin && (
             <button
               type="button"
-              onClick={() => setActiveView(activeView === "screener" ? "review_list" : "screener")}
-              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border font-bold text-xs shadow-sm transition cursor-pointer ${
-                activeView !== "screener"
-                  ? "border-teal-500 bg-teal-600 text-white"
-                  : "border-slate-700 bg-slate-900/90 hover:border-teal-500/50 hover:text-teal-300 text-slate-300"
-              }`}
+              onClick={() => {
+                window.location.hash = "";
+                setActiveView(activeView === "screener" ? "review_list" : "screener");
+              }}
+              className="rg-btn-3d flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-medium text-xs cursor-pointer"
+              style={{
+                backgroundColor: activeView !== "screener" ? TOKENS.primary : TOKENS.card,
+                color: activeView !== "screener" ? TOKENS.primaryText : TOKENS.ink,
+                borderColor: activeView !== "screener" ? TOKENS.primary : TOKENS.border,
+                boxShadow: TOKENS.shadows.surfaceButton3d,
+              }}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>{activeView === "screener" ? "Review" : "Screener"}</span>
             </button>
           )}
 
-          {/* My Screenings Button */}
           <button
             type="button"
             onClick={() => setIsScansModalOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-teal-500/30 bg-teal-950/40 hover:bg-teal-900/50 text-teal-300 font-bold text-xs shadow-sm transition cursor-pointer"
+            className="rg-btn-3d flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-medium text-xs cursor-pointer"
+            style={{
+              backgroundColor: TOKENS.card,
+              color: TOKENS.primary,
+              borderColor: TOKENS.border,
+              boxShadow: TOKENS.shadows.surfaceButton3d,
+            }}
           >
-            <FileText className="w-3.5 h-3.5 text-teal-400" />
+            <FileText className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">My screenings</span>
           </button>
 
-          {/* User Chip */}
-          <div className="hidden md:flex items-center gap-2 pl-2 border-l border-slate-800">
-            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-800 border border-slate-700 text-xs font-bold text-teal-300">
-              <UserIcon className="w-3.5 h-3.5" />
-            </div>
-            <div className="text-left leading-tight">
-              <p className="text-xs font-semibold text-slate-200 truncate max-w-[120px]">
-                {userEmail || "Screener"}
-              </p>
-              <p className="text-[10px] text-slate-400 uppercase tracking-wider">{role}</p>
-            </div>
-          </div>
+          {/* User Menu with "3D effects" switch */}
+          <div className="relative pl-2 border-l" style={{ borderColor: TOKENS.border }}>
+            <button
+              type="button"
+              onClick={() => setUserMenuOpen((v) => !v)}
+              aria-expanded={userMenuOpen}
+              aria-label="User menu"
+              className="flex items-center gap-2 rounded-xl px-2 py-1 border cursor-pointer"
+              style={{ backgroundColor: TOKENS.page, borderColor: TOKENS.border }}
+            >
+              <UserIcon className="w-3.5 h-3.5" style={{ color: TOKENS.primary }} />
+              <div className="hidden md:block text-left leading-tight">
+                <p className="text-xs font-medium truncate max-w-[120px]" style={{ color: TOKENS.ink }}>
+                  {userEmail || "Screener"}
+                </p>
+                <p className="text-[10px] uppercase tracking-wider" style={{ color: TOKENS.secondary }}>
+                  {role}
+                </p>
+              </div>
+            </button>
 
-          {/* Log Out Button */}
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 text-xs font-bold text-slate-300 shadow-sm hover:border-rose-400 hover:text-rose-300 transition cursor-pointer"
-            title="Log out"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Log out</span>
-          </button>
+            {userMenuOpen && (
+              <div
+                className="absolute right-0 mt-2 w-56 rounded-2xl p-3 space-y-3 z-50 rg-card-elevated"
+                style={{ backgroundColor: TOKENS.card, borderColor: TOKENS.border }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-sm font-medium" style={{ color: TOKENS.ink }}>
+                    <Sparkles className="w-3.5 h-3.5" style={{ color: TOKENS.primary }} />
+                    3D effects
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={effectsEnabled}
+                    aria-label="3D effects"
+                    onClick={() => setEffectsEnabled(!effectsEnabled)}
+                    className="relative inline-flex h-6 w-11 items-center rounded-full transition cursor-pointer"
+                    style={{
+                      backgroundColor: effectsEnabled ? TOKENS.primary : TOKENS.border,
+                    }}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full transition ${
+                        effectsEnabled ? "translate-x-6" : "translate-x-1"
+                      }`}
+                      style={{ backgroundColor: TOKENS.card }}
+                    />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="w-full flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer"
+                  style={{
+                    backgroundColor: TOKENS.page,
+                    borderColor: TOKENS.border,
+                    color: TOKENS.ink,
+                  }}
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Log out</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* ── Slim Prototype Bar ────────────────────────────────────────────── */}
-      <div className="shrink-0 bg-slate-900/95 border-b border-slate-800 px-4 py-1.5 text-center text-[11px] font-medium text-slate-400">
+      {/* Prototype Banner */}
+      <div
+        className="shrink-0 border-b px-4 py-1.5 text-center text-xs"
+        style={{
+          backgroundColor: TOKENS.surfaceSubtle,
+          borderColor: TOKENS.border,
+          color: TOKENS.secondary,
+        }}
+      >
         Research prototype. Not a medical device. Not clinically validated.
       </div>
 
-      {/* ── Main View Switching ───────────────────────────────────────────── */}
+      {/* Main Views */}
       {activeView === "review_detail" && selectedReviewId ? (
         <main className="flex-1 p-4 sm:p-6 overflow-y-auto max-w-4xl mx-auto w-full">
           <ReviewDetail
@@ -1069,58 +1320,94 @@ export function App() {
             }}
           />
         </main>
+      ) : viewingPipeline && currentResult ? (
+        /* PIPELINE VIEW (Full-width 3D dark-navy graph + DOM ledger) */
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-5xl mx-auto w-full space-y-3">
+          <button
+            type="button"
+            onClick={() => { window.location.hash = ""; }}
+            className="text-sm font-medium underline cursor-pointer"
+            style={{ color: TOKENS.primary }}
+          >
+            ← Back to result
+          </button>
+          <PipelinePanel
+            state={pipelineState}
+            trace={currentResult?.trace}
+            screeningId={currentResult?.screening_id}
+            resultPayload={currentResult}
+            className="w-full min-h-[480px]"
+          />
+        </main>
       ) : (
-        /* ── AgriNexus Dual-Panel Screener View ────────────────────────────── */
-        <main className="flex-1 flex flex-col lg:flex-row min-h-0 w-full overflow-hidden">
-          {/* LEFT PANEL: Screener (about 45%) */}
-          <div className="w-full lg:w-[45%] h-full overflow-y-auto p-4 sm:p-6 border-b lg:border-b-0 lg:border-r border-slate-800/80 bg-[#040c18] flex flex-col justify-start space-y-5">
+        /* DEFAULT CENTRED 3D-STYLED SCREENER VIEW */
+        <main className="flex-1 overflow-y-auto">
+          <div className="w-full max-w-[720px] mx-auto px-4 sm:px-6 py-6 space-y-5">
             {modelServiceUnavailable && (
               <div
                 data-testid="model-unavailable-card"
-                className="p-4 rounded-xl bg-red-950/90 border-2 border-red-500 text-red-100 text-sm flex flex-col gap-2 shadow-lg"
+                className="p-4 rounded-2xl border-2 text-sm flex flex-col gap-2 rg-card-elevated"
+                style={{
+                  backgroundColor: TOKENS.warning.bg,
+                  borderColor: TOKENS.warning.border,
+                  color: TOKENS.warning.text,
+                }}
               >
-                <div className="flex items-center gap-2 font-bold text-red-300">
-                  <AlertTriangle className="w-5 h-5 flex-shrink-0 text-red-400" />
+                <div className="flex items-center gap-2 font-medium">
+                  <AlertTriangle className="w-5 h-5 shrink-0" />
                   <span>Service Unavailable</span>
                 </div>
-                <p className="text-xs text-red-200 leading-relaxed">
+                <p className="text-sm leading-relaxed">
                   Service unavailable: the AI model could not be loaded. Contact the administrator.
                 </p>
               </div>
             )}
 
             {precheckError && (
-              <div className="p-3 rounded-xl bg-red-950/70 border border-red-500/50 text-red-200 text-xs flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
+              <div
+                className="p-3 rounded-xl border text-sm flex items-center gap-2 rg-card"
+                style={{
+                  backgroundColor: TOKENS.warning.bg,
+                  borderColor: TOKENS.warning.border,
+                  color: TOKENS.warning.text,
+                }}
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>{precheckError}</span>
               </div>
             )}
 
-            {/* STATE 1: IDLE SCREENER (Simplicity Rule: <= 6 interactive elements) */}
+            {/* STATE 1: CAPTURE / IDLE */}
             {screenerState === "idle" && (
-              <div className="space-y-6 animate-in fade-in">
-                {/* 1. Language Pills */}
-                <div className="pb-3 border-b border-slate-800 space-y-2">
+              <div className="space-y-6">
+                {/* Language Pills */}
+                <div className="rg-card rounded-2xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-300">Screening Language:</span>
-                    <span className="text-[10px] text-teal-400 font-mono uppercase tracking-wider">
+                    <span className="text-sm font-medium" style={{ color: TOKENS.ink }}>
+                      Screening language
+                    </span>
+                    <span className="text-xs font-mono uppercase" style={{ color: TOKENS.primary }}>
                       {allowedLocales.find((l) => l.code === language)?.name || language.toUpperCase()}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-900 border border-slate-800 overflow-x-auto py-1 px-1.5">
+                  <div
+                    className="flex items-center gap-1.5 p-1 rounded-xl border overflow-x-auto"
+                    style={{ backgroundColor: TOKENS.page, borderColor: TOKENS.border }}
+                  >
                     {allowedLocales.map((loc) => {
                       const match = loc.name.match(/\((.*?)\)/);
-                      const displayLabel = loc.code === "en" ? "English" : (match ? match[1] : loc.name);
+                      const displayLabel = loc.code === "en" ? "English" : match ? match[1] : loc.name;
+                      const active = language === loc.code;
                       return (
                         <button
                           key={loc.code}
                           type="button"
                           onClick={() => setLanguage(loc.code)}
-                          className={`px-3 py-1 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer shrink-0 ${
-                            language === loc.code
-                              ? "bg-teal-500 text-slate-950 shadow"
-                              : "text-slate-400 hover:text-white hover:bg-slate-800/60"
-                          }`}
+                          className="px-3 py-1 rounded-lg text-xs font-medium transition whitespace-nowrap cursor-pointer shrink-0"
+                          style={{
+                            backgroundColor: active ? TOKENS.primary : "transparent",
+                            color: active ? TOKENS.primaryText : TOKENS.secondary,
+                          }}
                         >
                           {displayLabel}
                         </button>
@@ -1129,60 +1416,85 @@ export function App() {
                   </div>
                 </div>
 
-                {/* 2. Consent Checkbox Line */}
-                <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800">
+                {/* Consent Line */}
+                <div className="rg-card rounded-2xl p-4">
                   <label className="flex items-start gap-3 cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={consentGiven}
                       onChange={(e) => setConsentGiven(e.target.checked)}
-                      className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-950 text-teal-500 focus:ring-teal-500 cursor-pointer"
+                      className="mt-1 w-4 h-4 rounded cursor-pointer"
+                      style={{ accentColor: TOKENS.primary }}
                     />
-                    <span className="text-xs text-slate-300 leading-relaxed font-medium">
+                    <span className="text-sm leading-relaxed" style={{ color: TOKENS.ink }}>
                       I consent to automated retinal screening. No personal patient identifiers or biometric tokens are stored.
                     </span>
                   </label>
                 </div>
 
-                {/* 3 & 4. Dual Dashed Action Buttons */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  {/* Take Photo */}
+                {/* Smaller 3D Eye above Capture Buttons */}
+                <div className="flex flex-col items-center py-1">
+                  <Scene3DSlot
+                    kind="capture-eye"
+                    width={140}
+                    height={140}
+                    fallback={<RetinaFallbackSvg size={140} />}
+                  />
+                  <span className="sr-only">3D retinal screening eye preview</span>
+                </div>
+
+                {/* Two Raised 3D-Style Buttons (icon tilts only, text stays flat) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <button
                     type="button"
                     disabled={!consentGiven}
                     onClick={() => fileInputCameraRef.current?.click()}
-                    className="h-28 sm:h-32 border-2 border-dashed border-teal-500/80 rounded-2xl bg-slate-900/70 hover:bg-teal-950/30 transition-all flex flex-col items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed group"
+                    className="group rg-btn-3d h-32 rounded-2xl border flex flex-col items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    style={{
+                      backgroundColor: TOKENS.primary,
+                      borderColor: TOKENS.primaryHover,
+                      color: TOKENS.primaryText,
+                      boxShadow: TOKENS.shadows.button3d,
+                    }}
                   >
-                    <div className="p-2.5 bg-teal-500/20 rounded-full text-teal-400 group-hover:bg-teal-500/30 transition">
+                    <div
+                      className="rg-icon-tilt p-2.5 rounded-full"
+                      style={{ backgroundColor: "rgba(255,255,255,0.16)" }}
+                    >
                       <Camera className="w-6 h-6" />
                     </div>
-                    <span className="text-teal-200 font-bold text-sm tracking-wide">
+                    <span className="font-medium text-base">
                       {language === "hi" ? "फोटो खींचें" : "Take photo"}
                     </span>
-                    <span className="text-[10px] text-teal-400 font-medium">
-                      (Direct Camera)
-                    </span>
+                    <span className="text-xs opacity-90">(Direct camera)</span>
                   </button>
 
-                  {/* Choose from Gallery */}
                   <button
                     type="button"
                     disabled={!consentGiven}
                     onClick={() => fileInputGalleryRef.current?.click()}
-                    className="h-28 sm:h-32 border-2 border-dashed border-cyan-500/80 rounded-2xl bg-slate-900/70 hover:bg-cyan-950/30 transition-all flex flex-col items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed group"
+                    className="group rg-btn-3d h-32 rounded-2xl border flex flex-col items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    style={{
+                      backgroundColor: TOKENS.card,
+                      borderColor: TOKENS.border,
+                      color: TOKENS.ink,
+                      boxShadow: TOKENS.shadows.surfaceButton3d,
+                    }}
                   >
-                    <div className="p-2.5 bg-cyan-500/20 rounded-full text-cyan-400 group-hover:bg-cyan-500/30 transition">
+                    <div
+                      className="rg-icon-tilt p-2.5 rounded-full"
+                      style={{ backgroundColor: TOKENS.surfaceSubtle, color: TOKENS.primary }}
+                    >
                       <ImageIcon className="w-6 h-6" />
                     </div>
-                    <span className="text-cyan-200 font-bold text-sm tracking-wide">
+                    <span className="font-medium text-base">
                       {language === "hi" ? "गैलरी से चुनें" : "Choose from gallery"}
                     </span>
-                    <span className="text-[10px] text-cyan-400 font-medium">
-                      (Gallery / Files)
+                    <span className="text-xs" style={{ color: TOKENS.secondary }}>
+                      (Gallery / files)
                     </span>
                   </button>
 
-                  {/* Hidden Native File Inputs */}
                   <input
                     ref={fileInputCameraRef}
                     type="file"
@@ -1208,61 +1520,57 @@ export function App() {
               </div>
             )}
 
-            {/* STATE 2: ANALYSING STATE */}
+            {/* STATE 2: ANALYSING (Eye with scanning ring + indeterminate plain tick list, NO fake %) */}
             {screenerState === "analysing" && (
-              <div className="space-y-5 animate-in fade-in py-2">
-                {/* Preview Thumbnail */}
+              <div className="space-y-5 py-2">
+                <div className="flex flex-col items-center">
+                  <Scene3DSlot
+                    kind="analysing-eye"
+                    width={150}
+                    height={150}
+                    fallback={<RetinaFallbackSvg size={150} scanning />}
+                  />
+                  <span className="sr-only">Analysing retinal image with scanning ring</span>
+                </div>
+
                 {previewUrl && (
-                  <div className="w-full relative rounded-2xl overflow-hidden border border-slate-700 bg-black/40 flex justify-center max-h-60">
-                    <img src={previewUrl} alt="Retinal fundus preview" className="max-h-60 object-contain" />
-                    <div className="absolute bottom-2 left-2 px-2.5 py-1 rounded bg-black/70 backdrop-blur text-[10px] font-mono text-teal-300 border border-white/20">
-                      Fundus Scan • Pre-checked
-                    </div>
+                  <div
+                    className="w-full relative rounded-2xl overflow-hidden border flex justify-center max-h-56 rg-card"
+                    style={{ borderColor: TOKENS.border }}
+                  >
+                    <img src={previewUrl} alt="Retinal fundus preview" className="max-h-56 object-contain" />
                   </div>
                 )}
 
-                {/* 6 Step Progress List */}
-                <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-3">
-                  <div className="text-xs font-bold text-teal-300 uppercase tracking-wider flex items-center gap-2">
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    Analysing Fundus Image…
+                <div className="p-5 rounded-2xl rg-card space-y-3">
+                  <div
+                    className="text-sm font-medium flex items-center gap-2"
+                    style={{ color: TOKENS.primary }}
+                  >
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Analysing…</span>
                   </div>
 
-                  <div className="space-y-2">
-                    {[
-                      "Quality check",
-                      "Retina check",
-                      "Grading",
-                      "Safety rules",
-                      "Audit",
-                      "Voice",
-                    ].map((stepName, idx) => {
+                  <div className="space-y-2.5">
+                    {["Checking the photo", "Grading", "Preparing your advice"].map((stepName, idx) => {
                       const isComplete = analysingStep > idx;
                       const isCurrent = analysingStep === idx;
                       return (
                         <div
                           key={stepName}
-                          className="flex items-center justify-between text-xs py-1 border-b border-slate-800/60"
+                          className="flex items-center justify-between text-sm py-1.5 border-b last:border-b-0"
+                          style={{ borderColor: TOKENS.border }}
                         >
                           <span
-                            className={
-                              isComplete
-                                ? "text-emerald-400 font-medium"
-                                : isCurrent
-                                ? "text-teal-300 font-bold animate-pulse"
-                                : "text-slate-500"
-                            }
+                            style={{
+                              color: isComplete || isCurrent ? TOKENS.ink : TOKENS.secondary,
+                              fontWeight: isCurrent ? 500 : 400,
+                            }}
                           >
                             {stepName}
                           </span>
-                          <span className="text-[11px] font-mono">
-                            {isComplete ? (
-                              <span className="text-emerald-400">✓ Done</span>
-                            ) : isCurrent ? (
-                              <span className="text-teal-300">Evaluating…</span>
-                            ) : (
-                              <span className="text-slate-600">Pending</span>
-                            )}
+                          <span className="text-xs font-mono" style={{ color: TOKENS.primary }}>
+                            {isComplete ? "✓" : isCurrent ? "…" : "—"}
                           </span>
                         </div>
                       );
@@ -1272,36 +1580,23 @@ export function App() {
               </div>
             )}
 
-            {/* STATE 3: RESULT STATE */}
+            {/* STATE 3: RESULT */}
             {screenerState === "result" && currentResult && (
-              <div className="animate-in fade-in">
-                <ResultCard
-                  result={currentResult}
-                  language={language}
-                  nearestFacility={nearestFacility}
-                  voiceProviderName={voiceProviderName}
-                  audioUrl={audioUrl}
-                  onPlayAudio={handleAudioPlayback}
-                  onReset={handleResetScreening}
-                />
-              </div>
+              <ResultCard
+                result={currentResult}
+                language={language}
+                nearestFacility={nearestFacility}
+                voiceProviderName={voiceProviderName}
+                audioUrl={audioUrl}
+                onPlayAudio={handleAudioPlayback}
+                onReset={handleResetScreening}
+                onOpenPipeline={() => { window.location.hash = "#pipeline"; }}
+              />
             )}
-          </div>
-
-          {/* RIGHT PANEL: AgriNexus Multi-Agent Control Room (about 55%) */}
-          <div className="w-full lg:w-[55%] h-full overflow-y-auto p-4 sm:p-6 bg-[#020612] flex flex-col justify-start">
-            <PipelinePanel
-              state={pipelineState}
-              trace={currentResult?.trace}
-              screeningId={currentResult?.screening_id}
-              resultPayload={currentResult}
-              className="w-full h-full min-h-[460px]"
-            />
           </div>
         </main>
       )}
 
-      {/* "My Screenings" Modal */}
       <MyScreeningsModal
         isOpen={isScansModalOpen}
         onClose={() => setIsScansModalOpen(false)}
@@ -1309,6 +1604,14 @@ export function App() {
         localScreenings={localScreenings}
       />
     </div>
+  );
+}
+
+export function App() {
+  return (
+    <Scene3DProvider>
+      <AppShell />
+    </Scene3DProvider>
   );
 }
 
