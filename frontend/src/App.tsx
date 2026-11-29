@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, type RefObject } from "react";
 import { fetchLocale, t, formatIntervalLocale, type LocaleData } from "./i18n";
 import { LoginPage } from "./LoginPage";
 import { ReviewList } from "./ReviewList";
@@ -214,6 +214,7 @@ export function UncertainCard({
   nearestFacility,
   voiceProviderName = "Browser voice",
   audioUrl,
+  audioRef,
   onPlayAudio,
   onReset,
   onOpenPipeline,
@@ -224,6 +225,7 @@ export function UncertainCard({
   nearestFacility?: Facility | null;
   voiceProviderName?: string;
   audioUrl?: string | null;
+  audioRef?: RefObject<HTMLAudioElement>;
   onPlayAudio?: () => void;
   onReset?: () => void;
   onOpenPipeline?: () => void;
@@ -451,7 +453,7 @@ export function UncertainCard({
           </button>
           {audioUrl && (
             <div className="pt-2">
-              <audio controls src={audioUrl} className="w-full h-8" autoPlay />
+              <audio ref={audioRef} controls src={audioUrl} className="w-full h-8" autoPlay />
             </div>
           )}
         </div>
@@ -510,6 +512,7 @@ export function ResultCard({
   nearestFacility,
   voiceProviderName = "Browser voice",
   audioUrl,
+  audioRef,
   onPlayAudio,
   onReset,
   onOpenPipeline,
@@ -520,6 +523,7 @@ export function ResultCard({
   nearestFacility?: Facility | null;
   voiceProviderName?: string;
   audioUrl?: string | null;
+  audioRef?: RefObject<HTMLAudioElement>;
   onPlayAudio?: () => void;
   onReset?: () => void;
   onOpenPipeline?: () => void;
@@ -533,6 +537,7 @@ export function ResultCard({
         nearestFacility={nearestFacility}
         voiceProviderName={voiceProviderName}
         audioUrl={audioUrl}
+        audioRef={audioRef}
         onPlayAudio={onPlayAudio}
         onReset={onReset}
         onOpenPipeline={onOpenPipeline}
@@ -822,7 +827,7 @@ export function ResultCard({
         </button>
         {audioUrl && (
           <div className="pt-2">
-            <audio controls src={audioUrl} className="w-full h-8" autoPlay />
+            <audio ref={audioRef} controls src={audioUrl} className="w-full h-8" autoPlay />
           </div>
         )}
       </div>
@@ -937,6 +942,8 @@ function AppShell() {
   const fileInputCameraRef = useRef<HTMLInputElement>(null);
   const fileInputGalleryRef = useRef<HTMLInputElement>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const audioAbortRef = useRef<AbortController | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
 
   const [allowedLocales, setAllowedLocales] = useState<Array<{ code: string; name: string }>>(DEFAULT_LOCALES);
 
@@ -1125,18 +1132,59 @@ function AppShell() {
     [language, token]
   );
 
+  const stopAllAudio = useCallback(() => {
+    if (audioAbortRef.current) {
+      audioAbortRef.current.abort();
+      audioAbortRef.current = null;
+    }
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.pause();
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    setAudioUrl(null);
+  }, []);
+
   const handleAudioPlayback = async () => {
     if (!currentResult) return;
+
+    // If the single <audio> element is already loaded for this result, toggle play/pause cleanly
+    if (audioPlayerRef.current && audioUrl) {
+      if (!audioPlayerRef.current.paused) {
+        audioPlayerRef.current.pause();
+      } else {
+        if (audioPlayerRef.current.ended) {
+          audioPlayerRef.current.currentTime = 0;
+        }
+        await audioPlayerRef.current.play().catch(() => {});
+      }
+      return;
+    }
+
+    // If browser speechSynthesis fallback is currently speaking, cancel it instead of overlapping
+    if (typeof window !== "undefined" && "speechSynthesis" in window && window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      return;
+    }
+
     const textToSpeak =
       currentResult.voice_text ||
       (language === "hi"
         ? "रेटिनागार्ड जांच पूर्ण हुई।"
         : "RetinaGuard screening complete.");
 
-    if (audioPlayerRef.current) {
-      audioPlayerRef.current.pause();
-      audioPlayerRef.current = null;
+    // Abort any previous in-flight /voice request so rapid clicks never echo
+    if (audioAbortRef.current) {
+      audioAbortRef.current.abort();
     }
+    const controller = new AbortController();
+    audioAbortRef.current = controller;
+
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
@@ -1145,32 +1193,38 @@ function AppShell() {
       const res = await fetch("/voice", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           text: textToSpeak,
           language: language || "en",
         }),
       });
 
+      if (controller.signal.aborted) return;
+
       if (res.ok) {
         const providerHeader = res.headers.get("X-Voice-Provider");
         if (providerHeader) setVoiceProviderName(providerHeader);
         const blob = await res.blob();
+        if (controller.signal.aborted) return;
+        if (audioUrlRef.current) {
+          URL.revokeObjectURL(audioUrlRef.current);
+        }
         const url = URL.createObjectURL(blob);
+        audioUrlRef.current = url;
+        // Let the single DOM <audio ref={audioPlayerRef} autoPlay /> play it — do NOT spawn a second new Audio(url)
         setAudioUrl(url);
-        const audio = new Audio(url);
-        audioPlayerRef.current = audio;
-        audio.onended = () => {
-          audioPlayerRef.current = null;
-        };
-        await audio.play();
         return;
       }
-    } catch (e) {
+    } catch (e: any) {
+      if (e?.name === "AbortError") return;
       console.warn("Server voice synthesis failed, falling back to browser speech", e);
     }
 
+    if (controller.signal.aborted) return;
     setVoiceProviderName("Browser voice");
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(textToSpeak);
       utterance.lang = language === "hi" ? "hi-IN" : `${language}-IN`;
       window.speechSynthesis.speak(utterance);
@@ -1178,6 +1232,7 @@ function AppShell() {
   };
 
   const handleResetScreening = () => {
+    stopAllAudio();
     setScreenerState("idle");
     setPipelineState("standby");
     setCurrentResult(null);
@@ -1185,7 +1240,6 @@ function AppShell() {
     setPrecheckError(null);
     setModelServiceUnavailable(false);
     setNearestFacility(null);
-    setAudioUrl(null);
     setVoiceProviderName("Browser voice");
     window.location.hash = "";
   };
@@ -1655,6 +1709,7 @@ function AppShell() {
                 nearestFacility={nearestFacility}
                 voiceProviderName={voiceProviderName}
                 audioUrl={audioUrl}
+                audioRef={audioPlayerRef}
                 onPlayAudio={handleAudioPlayback}
                 onReset={handleResetScreening}
                 onOpenPipeline={() => { window.location.hash = "#pipeline"; }}
