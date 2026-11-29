@@ -79,10 +79,13 @@ class VoiceAgent:
         # 1. UNCERTAIN outcome speech
         if is_uncertain or decision is None or decision.is_uncertain:
             if lang == "hi":
-                return (
-                    "सावधानी: रेटिना छवि की गुणवत्ता अनिश्चित है और इसकी पुष्टि नहीं हो सकी। "
-                    "यह परिणाम अनिश्चित है। कृपया डॉक्टर से संपर्क करें या पुनः अच्छी रोशनी में नई फोटो लें।"
-                )
+                return generate_patient_advice(
+                    grade=None,
+                    urgency=None,
+                    follow_up_interval_months=None,
+                    is_uncertain=True,
+                    language="hi",
+                ).spoken_text
             if lang not in ("en", "hi"):
                 loc = _get_locale_dict(lang)
                 if loc and loc.get("warnings", {}).get("quality_failure"):
@@ -105,20 +108,15 @@ class VoiceAgent:
             or getattr(decision.referral, "value", str(decision.referral)) in ("REFERABLE", "REFERRAL")
         )
         interval_en = f"{interval} month" if interval == 1 else f"{interval} months"
-        interval_hi = f"{interval} माह" if interval == 1 else f"{interval} महीने"
 
         if lang == "hi":
-            if is_referable or decision.urgency != Urgency.ROUTINE:
-                return (
-                    f"रेटिनागार्ड जांच पूर्ण हुई। डायबिटिक रेटिनोपैथी ग्रेड {grade_num} पाया गया है। "
-                    f"विशेषज्ञ नेत्र चिकित्सक को दिखाना आवश्यक है। तत्परता: {urgency_str}। समय सीमा: {interval_hi}। "
-                    f"डॉक्टर द्वारा समीक्षा अनिवार्य है।"
-                )
-            return (
-                f"रेटिनागार्ड जांच पूर्ण हुई। डायबिटिक रेटिनोपैथी ग्रेड {grade_num} पाया गया है। "
-                f"वर्तमान में रेफरल आवश्यक नहीं है। {interval_hi} में अगली नियमित जांच की सलाह दी जाती है। "
-                f"डॉक्टर द्वारा समीक्षा अनिवार्य है।"
-            )
+            return generate_patient_advice(
+                grade=grade_num,
+                urgency=decision.urgency,
+                follow_up_interval_months=interval,
+                is_uncertain=False,
+                language="hi",
+            ).spoken_text
 
         # Use advice service for English (and other unified template locales)
         try:

@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react";
+import { fetchLocale, t, formatIntervalLocale, type LocaleData } from "./i18n";
 import { LoginPage } from "./LoginPage";
 import { ReviewList } from "./ReviewList";
 import { ReviewDetail } from "./ReviewDetail";
@@ -176,6 +177,31 @@ export function mapUrgency(rawUrgency: string, followUpMonths?: number | null): 
   }
 }
 
+/** Locale-aware urgency headline. Falls back to mapUrgency if no locale. */
+export function getUrgencyHeadline(
+  locale: LocaleData | null,
+  rawUrgency: string,
+  followUpMonths?: number | null
+): string {
+  if (!locale?.urgency_headlines) {
+    const meta = mapUrgency(rawUrgency, followUpMonths);
+    return meta.titleEn;
+  }
+  const norm = (rawUrgency || "").toUpperCase().trim();
+  const key = norm === "PRIORITY" ? "SOON" : norm;
+  const fallbackMonths = norm === "EMERGENCY" ? 0 : norm === "URGENT" ? 1 : (norm === "SOON" || norm === "PRIORITY" ? 3 : 12);
+  const intervalStr = formatIntervalLocale(locale, followUpMonths, fallbackMonths);
+  return t(locale, `urgency_headlines.${key}`, { interval: intervalStr });
+}
+
+/** Locale-aware urgency word pill. Falls back to the enum word. */
+export function getUrgencyWord(locale: LocaleData | null, rawUrgency: string): string {
+  const norm = (rawUrgency || "").toUpperCase().trim();
+  const key = norm === "PRIORITY" ? "SOON" : (norm || "ROUTINE");
+  if (!locale?.urgency_labels) return key;
+  return t(locale, `urgency_labels.${key}`);
+}
+
 const cleanGradeLabel = (label: string): string =>
   label.replace(/\s*\((?:Grade|ग्रेड)\s*\d\)/i, "").trim();
 
@@ -184,6 +210,7 @@ const cleanGradeLabel = (label: string): string =>
 export function UncertainCard({
   result,
   language = "en",
+  locale = null,
   nearestFacility,
   voiceProviderName = "Browser voice",
   audioUrl,
@@ -193,6 +220,7 @@ export function UncertainCard({
 }: {
   result: ScreeningResponse;
   language?: Language;
+  locale?: LocaleData | null;
   nearestFacility?: Facility | null;
   voiceProviderName?: string;
   audioUrl?: string | null;
@@ -205,7 +233,9 @@ export function UncertainCard({
     result.rejection_reason ||
     (result.uncertainty_reasons && result.uncertainty_reasons.length > 0
       ? result.uncertainty_reasons[0]
-      : "Photo too blurry or non-retinal image detected");
+      : t(locale, "labels.uncertain_default_reason") !== "labels.uncertain_default_reason"
+        ? t(locale, "labels.uncertain_default_reason")
+        : "Photo too blurry or non-retinal image detected");
   const uncTokens = TOKENS.urgency.UNCERTAIN;
 
   return (
@@ -268,13 +298,19 @@ export function UncertainCard({
           </span>
           <div>
             <h4 className="text-base font-medium tracking-tight" style={{ color: uncTokens.text }}>
-              NON-ACTIONABLE: Clinician Review Required
+              {t(locale, "labels.uncertain_title") !== "labels.uncertain_title"
+                ? t(locale, "labels.uncertain_title")
+                : "NON-ACTIONABLE: Clinician Review Required"}
             </h4>
             <div className="text-xs font-medium uppercase mt-0.5" style={{ color: uncTokens.text }}>
-              Result: UNCERTAIN
+              {t(locale, "labels.uncertain_result") !== "labels.uncertain_result"
+                ? t(locale, "labels.uncertain_result")
+                : "Result: UNCERTAIN"}
             </div>
             <div className="text-sm font-medium mt-1" style={{ color: uncTokens.text }}>
-              Urgency: n/a (clinician review)
+              {t(locale, "labels.uncertain_urgency") !== "labels.uncertain_urgency"
+                ? t(locale, "labels.uncertain_urgency")
+                : "Urgency: n/a (clinician review)"}
             </div>
           </div>
         </div>
@@ -293,7 +329,9 @@ export function UncertainCard({
         </div>
 
         <p className="mt-3 text-sm leading-relaxed" style={{ color: uncTokens.text }}>
-          Please recapture the fundus image — retake the photo if possible. A clinician will review this case. Do not act on this result.
+          {t(locale, "labels.uncertain_recapture") !== "labels.uncertain_recapture"
+            ? t(locale, "labels.uncertain_recapture")
+            : "Please recapture the fundus image — retake the photo if possible. A clinician will review this case. Do not act on this result."}
         </p>
       </div>
 
@@ -306,7 +344,7 @@ export function UncertainCard({
             style={{ color: TOKENS.ink }}
           >
             <div className="text-xs font-medium uppercase tracking-wider" style={{ color: TOKENS.secondary }}>
-              What this means
+              {t(locale, "headings.what_this_means") !== "headings.what_this_means" ? t(locale, "headings.what_this_means") : "What this means"}
             </div>
             <p className="text-sm leading-relaxed">{result.patient_advice.meaning}</p>
           </div>
@@ -318,7 +356,7 @@ export function UncertainCard({
               style={{ color: TOKENS.ink }}
             >
               <div className="text-xs font-medium uppercase tracking-wider" style={{ color: TOKENS.secondary }}>
-                What to do next
+                {t(locale, "headings.what_to_do_next") !== "headings.what_to_do_next" ? t(locale, "headings.what_to_do_next") : "What to do next"}
               </div>
               <ol className="list-decimal list-inside space-y-1">
                 {result.patient_advice.next_steps.map((step, i) => (
@@ -339,7 +377,7 @@ export function UncertainCard({
               }}
             >
               <div className="text-xs font-medium uppercase tracking-wider">
-                Warning signs — seek same-day care
+                {t(locale, "headings.warning_signs") !== "headings.warning_signs" ? t(locale, "headings.warning_signs") : "Warning signs — seek same-day care"}
               </div>
               <p className="text-sm italic">{result.patient_advice.warning_signs_lead_in}</p>
               <ul className="list-disc list-inside space-y-1">
@@ -359,7 +397,7 @@ export function UncertainCard({
             className="text-xs font-medium uppercase tracking-wider flex items-center gap-1.5"
             style={{ color: TOKENS.primary }}
           >
-            <Phone className="w-3.5 h-3.5" /> Nearest eye care:
+            <Phone className="w-3.5 h-3.5" /> {t(locale, "headings.nearest_eye_care") !== "headings.nearest_eye_care" ? t(locale, "headings.nearest_eye_care") : "Nearest eye care"}:
           </div>
           <div className="space-y-2">
             {allFacilities.map((fac, idx) => (
@@ -409,7 +447,7 @@ export function UncertainCard({
               boxShadow: TOKENS.shadows.button3d,
             }}
           >
-            <Volume2 className="w-4 h-4" /> Play audio
+            <Volume2 className="w-4 h-4" /> {t(locale, "ui.buttons.play_audio") !== "ui.buttons.play_audio" ? t(locale, "ui.buttons.play_audio") : "Play audio"}
           </button>
           {audioUrl && (
             <div className="pt-2">
@@ -420,7 +458,7 @@ export function UncertainCard({
       )}
 
       <div className="flex items-center justify-between text-xs px-1 font-mono" style={{ color: TOKENS.secondary }}>
-        <span>{language === "hi" ? "हिन्दी advisory" : "English advisory"}</span>
+        <span>{t(locale, "labels.advisory_tag") !== "labels.advisory_tag" ? t(locale, "labels.advisory_tag") : (language === "hi" ? "हिन्दी advisory" : "English advisory")}</span>
         <span
           className="px-2 py-0.5 rounded-full border text-xs"
           style={{ backgroundColor: TOKENS.card, borderColor: TOKENS.border, color: TOKENS.ink }}
@@ -447,7 +485,7 @@ export function UncertainCard({
             className="text-sm font-medium underline cursor-pointer"
             style={{ color: TOKENS.primary }}
           >
-            Screen another photo
+            {t(locale, "ui.buttons.screen_another_photo") !== "ui.buttons.screen_another_photo" ? t(locale, "ui.buttons.screen_another_photo") : "Screen another photo"}
           </button>
         )}
         {onOpenPipeline && (
@@ -457,7 +495,7 @@ export function UncertainCard({
             className="text-xs underline cursor-pointer"
             style={{ color: TOKENS.secondary }}
           >
-            How this result was made
+            {t(locale, "ui.buttons.how_this_result_was_made") !== "ui.buttons.how_this_result_was_made" ? t(locale, "ui.buttons.how_this_result_was_made") : "How this result was made"}
           </button>
         )}
       </div>
@@ -468,6 +506,7 @@ export function UncertainCard({
 export function ResultCard({
   result,
   language = "en",
+  locale = null,
   nearestFacility,
   voiceProviderName = "Browser voice",
   audioUrl,
@@ -477,6 +516,7 @@ export function ResultCard({
 }: {
   result: ScreeningResponse;
   language?: Language;
+  locale?: LocaleData | null;
   nearestFacility?: Facility | null;
   voiceProviderName?: string;
   audioUrl?: string | null;
@@ -489,6 +529,7 @@ export function ResultCard({
       <UncertainCard
         result={result}
         language={language}
+        locale={locale}
         nearestFacility={nearestFacility}
         voiceProviderName={voiceProviderName}
         audioUrl={audioUrl}
@@ -579,15 +620,17 @@ export function ResultCard({
       >
         <div className="flex items-center justify-between">
           <span className="text-sm font-medium uppercase tracking-wider">
-            {urgMeta.word}
+            {getUrgencyWord(locale, result.urgency)}
           </span>
           <span className="text-xs uppercase font-medium">
-            {isReferable ? "Referral required" : "Routine care"}
+            {isReferable
+              ? (t(locale, "labels.referral_required") !== "labels.referral_required" ? t(locale, "labels.referral_required") : "Referral required")
+              : (t(locale, "labels.routine_care") !== "labels.routine_care" ? t(locale, "labels.routine_care") : "Routine care")}
           </span>
         </div>
 
         <h3 className="text-lg font-medium tracking-tight">
-          {language === "hi" ? urgMeta.titleHi : urgMeta.titleEn}
+          {getUrgencyHeadline(locale, result.urgency, followUpMonths)}
         </h3>
 
         <div className="flex items-center gap-2 pt-1 flex-wrap">
@@ -599,8 +642,15 @@ export function ResultCard({
               color: urgTokens.text,
             }}
           >
-            ICDR Grade {result.grade ?? 0} —{" "}
-            {cleanGradeLabel(result.grade_label_en || result.grade_label || "No DR")}
+            {(() => {
+              const g = result.grade ?? 0;
+              const gradeName = locale?.grades
+                ? (locale.grades[String(g)] ?? cleanGradeLabel(result.grade_label_en || result.grade_label || "No DR"))
+                : cleanGradeLabel(result.grade_label_en || result.grade_label || "No DR");
+              return locale?.labels?.grade_chip_format
+                ? t(locale, "labels.grade_chip_format", { g, name: gradeName })
+                : `ICDR Grade ${g} — ${gradeName}`;
+            })()}
           </span>
           <span
             className="px-2.5 py-0.5 rounded-md text-xs font-medium border inline-flex items-center gap-1.5"
@@ -612,11 +662,11 @@ export function ResultCard({
           >
             {isReferable ? (
               <>
-                <AlertTriangle className="w-3.5 h-3.5" /> Referral recommended
+                <AlertTriangle className="w-3.5 h-3.5" /> {t(locale, "labels.referral_recommended") !== "labels.referral_recommended" ? t(locale, "labels.referral_recommended") : "Referral recommended"}
               </>
             ) : (
               <>
-                <Check className="w-3.5 h-3.5" /> No referral needed
+                <Check className="w-3.5 h-3.5" /> {t(locale, "labels.no_referral_needed") !== "labels.no_referral_needed" ? t(locale, "labels.no_referral_needed") : "No referral needed"}
               </>
             )}
           </span>
@@ -624,7 +674,7 @@ export function ResultCard({
 
         <p className="text-sm leading-relaxed pt-1">
           {pRefPercent
-            ? `Estimated chance of referable disease: ${pRefPercent}%`
+            ? `${t(locale, "labels.estimated_chance_referable") !== "labels.estimated_chance_referable" ? t(locale, "labels.estimated_chance_referable") : "Estimated chance of referable disease"}: ${pRefPercent}%`
             : "Diagnostic assessment completed by the multi-agent clinical rules pipeline."}
         </p>
 
@@ -633,7 +683,7 @@ export function ResultCard({
           style={{ borderColor: urgTokens.border }}
         >
           <span>
-            <strong>Follow-up:</strong> {followUpMonths === 1 ? "1 month" : `${followUpMonths} months`}
+            <strong>{t(locale, "labels.follow_up") !== "labels.follow_up" ? t(locale, "labels.follow_up") : "Follow-up"}:</strong> {formatIntervalLocale(locale, followUpMonths)}
           </span>
           {result.urgency && result.urgency !== urgMeta.word && (
             <span className="text-xs">({result.urgency})</span>
@@ -650,7 +700,7 @@ export function ResultCard({
             style={{ color: TOKENS.ink }}
           >
             <div className="text-xs font-medium uppercase tracking-wider" style={{ color: TOKENS.secondary }}>
-              What this means
+              {t(locale, "headings.what_this_means") !== "headings.what_this_means" ? t(locale, "headings.what_this_means") : "What this means"}
             </div>
             <p className="text-sm leading-relaxed">{result.patient_advice.meaning}</p>
           </div>
@@ -662,7 +712,7 @@ export function ResultCard({
               style={{ color: TOKENS.ink }}
             >
               <div className="text-xs font-medium uppercase tracking-wider" style={{ color: TOKENS.secondary }}>
-                What to do next
+                {t(locale, "headings.what_to_do_next") !== "headings.what_to_do_next" ? t(locale, "headings.what_to_do_next") : "What to do next"}
               </div>
               <ol className="list-decimal list-inside space-y-1">
                 {result.patient_advice.next_steps.map((step, i) => (
@@ -683,7 +733,7 @@ export function ResultCard({
               }}
             >
               <div className="text-xs font-medium uppercase tracking-wider">
-                Warning signs — seek same-day care
+                {t(locale, "headings.warning_signs") !== "headings.warning_signs" ? t(locale, "headings.warning_signs") : "Warning signs — seek same-day care"}
               </div>
               <p className="text-sm italic">{result.patient_advice.warning_signs_lead_in}</p>
               <ul className="list-disc list-inside space-y-1">
@@ -700,7 +750,7 @@ export function ResultCard({
                 className="text-xs font-medium uppercase tracking-wider cursor-pointer select-none"
                 style={{ color: TOKENS.secondary }}
               >
-                Healthy habits
+                {t(locale, "headings.healthy_habits") !== "headings.healthy_habits" ? t(locale, "headings.healthy_habits") : "Healthy habits"}
               </summary>
               <ul className="mt-2 list-disc list-inside space-y-1">
                 {result.patient_advice.healthy_habits.map((habit, i) => (
@@ -719,7 +769,7 @@ export function ResultCard({
             className="text-xs font-medium uppercase tracking-wider flex items-center gap-1.5"
             style={{ color: TOKENS.primary }}
           >
-            <Phone className="w-3.5 h-3.5" /> Nearest eye care:
+            <Phone className="w-3.5 h-3.5" /> {t(locale, "headings.nearest_eye_care") !== "headings.nearest_eye_care" ? t(locale, "headings.nearest_eye_care") : "Nearest eye care"}:
           </div>
           <div className="space-y-2">
             {allFacilities.map((fac, idx) => (
@@ -768,7 +818,7 @@ export function ResultCard({
             boxShadow: TOKENS.shadows.button3d,
           }}
         >
-          <Volume2 className="w-4 h-4" /> Play audio
+          <Volume2 className="w-4 h-4" /> {t(locale, "ui.buttons.play_audio") !== "ui.buttons.play_audio" ? t(locale, "ui.buttons.play_audio") : "Play audio"}
         </button>
         {audioUrl && (
           <div className="pt-2">
@@ -779,7 +829,7 @@ export function ResultCard({
 
       {/* Audio Player Indicator */}
       <div className="flex items-center justify-between text-xs px-1 font-mono" style={{ color: TOKENS.secondary }}>
-        <span>{language === "hi" ? "हिन्दी advisory" : "English advisory"}</span>
+        <span>{t(locale, "labels.advisory_tag") !== "labels.advisory_tag" ? t(locale, "labels.advisory_tag") : (language === "hi" ? "हिन्दी advisory" : "English advisory")}</span>
         <span
           className="px-2 py-0.5 rounded-full border text-xs"
           style={{ backgroundColor: TOKENS.card, borderColor: TOKENS.border, color: TOKENS.ink }}
@@ -806,7 +856,7 @@ export function ResultCard({
             className="text-sm font-medium underline cursor-pointer"
             style={{ color: TOKENS.primary }}
           >
-            Screen another photo
+            {t(locale, "ui.buttons.screen_another_photo") !== "ui.buttons.screen_another_photo" ? t(locale, "ui.buttons.screen_another_photo") : "Screen another photo"}
           </button>
         )}
         {onOpenPipeline && (
@@ -816,7 +866,7 @@ export function ResultCard({
             className="text-xs underline cursor-pointer"
             style={{ color: TOKENS.secondary }}
           >
-            How this result was made
+            {t(locale, "ui.buttons.how_this_result_was_made") !== "ui.buttons.how_this_result_was_made" ? t(locale, "ui.buttons.how_this_result_was_made") : "How this result was made"}
           </button>
         )}
       </div>
@@ -865,6 +915,7 @@ function AppShell() {
   const [viewingPipeline, setViewingPipeline] = useState(false);
 
   const [language, setLanguage] = useState<Language>("en");
+  const [locale, setLocale] = useState<LocaleData | null>(null);
   const [consentGiven, setConsentGiven] = useState(false);
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -900,6 +951,10 @@ function AppShell() {
       })
       .catch(() => setAllowAnon(false));
   }, []);
+
+  useEffect(() => {
+    fetchLocale(language).then(setLocale).catch(() => setLocale(null));
+  }, [language]);
 
   useEffect(() => {
     const onHash = () => setViewingPipeline(window.location.hash === "#pipeline");
@@ -1159,7 +1214,9 @@ function AppShell() {
               Retina<span style={{ color: TOKENS.primary }}>Guard</span>
             </span>
             <p className="text-xs hidden sm:block" style={{ color: TOKENS.secondary }}>
-              Retinal screening decision support
+              {t(locale, "ui.app_subtitle") !== "ui.app_subtitle"
+                ? t(locale, "ui.app_subtitle")
+                : "Retinal screening decision support"}
             </p>
           </div>
         </div>
@@ -1297,7 +1354,7 @@ function AppShell() {
           color: TOKENS.secondary,
         }}
       >
-        Research prototype. Not a medical device. Not clinically validated.
+        {t(locale, "ui.prototype_banner") !== "ui.prototype_banner" ? t(locale, "ui.prototype_banner") : "Research prototype. Not a medical device. Not clinically validated."}
       </div>
 
       {/* Main Views */}
@@ -1384,7 +1441,7 @@ function AppShell() {
                 <div className="rg-card rounded-2xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium" style={{ color: TOKENS.ink }}>
-                      Screening language
+                      {t(locale, "ui.screening_language") !== "ui.screening_language" ? t(locale, "ui.screening_language") : "Screening language"}
                     </span>
                     <span className="text-xs font-mono uppercase" style={{ color: TOKENS.primary }}>
                       {allowedLocales.find((l) => l.code === language)?.name || language.toUpperCase()}
@@ -1427,7 +1484,7 @@ function AppShell() {
                       style={{ accentColor: TOKENS.primary }}
                     />
                     <span className="text-sm leading-relaxed" style={{ color: TOKENS.ink }}>
-                      I consent to automated retinal screening. No personal patient identifiers or biometric tokens are stored.
+                      {t(locale, "ui.consent_text") !== "ui.consent_text" ? t(locale, "ui.consent_text") : "I consent to automated retinal screening. No personal patient identifiers or biometric tokens are stored."}
                     </span>
                   </label>
                 </div>
@@ -1464,9 +1521,13 @@ function AppShell() {
                       <Camera className="w-6 h-6" />
                     </div>
                     <span className="font-medium text-base">
-                      {language === "hi" ? "फोटो खींचें" : "Take photo"}
+                      {t(locale, "ui.buttons.take_photo") !== "ui.buttons.take_photo" ? t(locale, "ui.buttons.take_photo") : (language === "hi" ? "फोटो खींचें" : "Take photo")}
                     </span>
-                    <span className="text-xs opacity-90">(Direct camera)</span>
+                    <span className="text-xs opacity-90">
+                      {t(locale, "ui.direct_camera_hint") !== "ui.direct_camera_hint"
+                        ? t(locale, "ui.direct_camera_hint")
+                        : "(Direct camera)"}
+                    </span>
                   </button>
 
                   <button
@@ -1488,10 +1549,12 @@ function AppShell() {
                       <ImageIcon className="w-6 h-6" />
                     </div>
                     <span className="font-medium text-base">
-                      {language === "hi" ? "गैलरी से चुनें" : "Choose from gallery"}
+                      {t(locale, "ui.buttons.choose_from_gallery") !== "ui.buttons.choose_from_gallery" ? t(locale, "ui.buttons.choose_from_gallery") : (language === "hi" ? "गैलरी से चुनें" : "Choose from gallery")}
                     </span>
                     <span className="text-xs" style={{ color: TOKENS.secondary }}>
-                      (Gallery / files)
+                      {t(locale, "ui.gallery_hint") !== "ui.gallery_hint"
+                        ? t(locale, "ui.gallery_hint")
+                        : "(Gallery / files)"}
                     </span>
                   </button>
 
@@ -1548,11 +1611,14 @@ function AppShell() {
                     style={{ color: TOKENS.primary }}
                   >
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Analysing…</span>
+                    <span>{t(locale, "ui.analysing_title") !== "ui.analysing_title" ? t(locale, "ui.analysing_title") : "Analysing…"}</span>
                   </div>
 
                   <div className="space-y-2.5">
-                    {["Checking the photo", "Grading", "Preparing your advice"].map((stepName, idx) => {
+                    {(Array.isArray(locale?.ui?.analysing_steps) && locale.ui.analysing_steps.length > 0
+                      ? locale.ui.analysing_steps
+                      : ["Checking the photo", "Grading", "Preparing your advice"]
+                    ).map((stepName, idx) => {
                       const isComplete = analysingStep > idx;
                       const isCurrent = analysingStep === idx;
                       return (
@@ -1585,6 +1651,7 @@ function AppShell() {
               <ResultCard
                 result={currentResult}
                 language={language}
+                locale={locale}
                 nearestFacility={nearestFacility}
                 voiceProviderName={voiceProviderName}
                 audioUrl={audioUrl}

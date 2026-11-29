@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./tests",
-  testMatch: ["**/screenshots.spec.ts"],
+  testMatch: ["**/screenshots*.spec.ts"],
   timeout: 45000,
   webServer: {
     command: "npx vite preview --port 4173 --strictPort",

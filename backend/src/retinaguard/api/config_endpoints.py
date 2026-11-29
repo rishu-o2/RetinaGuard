@@ -11,7 +11,7 @@ from typing import Literal
 import yaml
 from fastapi import APIRouter, HTTPException, Query, status
 
-from retinaguard.core.config import _find_repo_root
+from retinaguard.core.config import _find_repo_root, is_locale_complete, load_locale_data
 from retinaguard.core.logging import get_logger
 
 logger = get_logger("retinaguard.api.config")
@@ -87,3 +87,18 @@ def get_precheck_thresholds(
         # Retinal fundus images should have mean R > G > B
         "red_dominance_required": True,
     }
+
+
+@router.get("/locale/{lang}", summary="Return full UI and clinical strings for a complete locale")
+def get_locale_strings(lang: str) -> dict:
+    """Return locale JSON for a complete locale; rejects incomplete/missing locales."""
+    lang_clean = lang.lower().strip()
+    if not is_locale_complete(lang_clean):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Locale '{lang}' is not complete or not available.",
+        )
+    data = load_locale_data(lang_clean)
+    if not data:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Locale '{lang}' not found.")
+    return data

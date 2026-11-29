@@ -159,6 +159,98 @@ def load_quality_thresholds(config_path: Path | str | None = None) -> QualityThr
 # Locales & Clinical Translation Review Helpers
 # ---------------------------------------------------------------------------
 
+_ALLOWED_SHARED_TOKENS = {"DR", "ICDR", "AI", "RetinaGuard", "PDF", "ID", "3D", "n/a"}
+
+
+def _strip_allowed_tokens(text: str) -> str:
+    """Strip placeholders, numbers, allowed technical tokens, and punctuation for completeness check."""
+    import re
+    cleaned = re.sub(r"\{[^}]+\}", "", text)
+    cleaned = re.sub(r"\b(?:" + "|".join(re.escape(t) for t in _ALLOWED_SHARED_TOKENS) + r")\b", "", cleaned)
+    cleaned = re.sub(r"[0-9\s.,:;!?()\-—–/]+", "", cleaned)
+    return cleaned
+
+
+def _compare_locale_tree(en_node: Any, loc_node: Any) -> bool:
+    """Return True if every key in en_node exists in loc_node and differs from English."""
+    if isinstance(en_node, dict):
+        if not isinstance(loc_node, dict):
+            return False
+        for k, v in en_node.items():
+            if k not in loc_node:
+                return False
+            if not _compare_locale_tree(v, loc_node[k]):
+                return False
+        return True
+    if isinstance(en_node, list):
+        if not isinstance(loc_node, list) or len(loc_node) == 0:
+            return False
+        if len(loc_node) != len(en_node):
+            return False
+        return all(_compare_locale_tree(e_item, l_item) for e_item, l_item in zip(en_node, loc_node))
+    if isinstance(en_node, str):
+        if not isinstance(loc_node, str) or not loc_node.strip():
+            return False
+        return _strip_allowed_tokens(loc_node) != _strip_allowed_tokens(en_node)
+    return True
+
+
+_TRANSLATABLE_SECTIONS = (
+    "grades",
+    "urgency",
+    "urgency_labels",
+    "urgency_headlines",
+    "referral",
+    "follow_up",
+    "warnings",
+    "headings",
+    "labels",
+    "ui",
+)
+
+
+def is_locale_complete(lang: str) -> bool:
+    """Check if a locale has every key present and translated (different from English)."""
+    import json
+    lang_clean = lang.lower().strip()
+    locales_dir = _find_repo_root() / "configs" / "locales"
+    en_file = locales_dir / "en.json"
+    loc_file = locales_dir / f"{lang_clean}.json"
+    if not en_file.exists() or not loc_file.exists():
+        return False
+    try:
+        en_data = json.loads(en_file.read_text(encoding="utf-8"))
+        loc_data = json.loads(loc_file.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+
+    if lang_clean == "en":
+        return all(sec in loc_data for sec in _TRANSLATABLE_SECTIONS) and "patient_advice" in loc_data
+
+    for sec in _TRANSLATABLE_SECTIONS:
+        if sec not in loc_data or not _compare_locale_tree(en_data.get(sec), loc_data.get(sec)):
+            return False
+
+    en_adv = en_data.get("patient_advice", {})
+    loc_adv = loc_data.get("patient_advice", {})
+    for sub in ("meaning", "next_steps", "warning_signs", "healthy_habits", "footer"):
+        if sub not in loc_adv or not _compare_locale_tree(en_adv.get(sub), loc_adv.get(sub)):
+            return False
+
+    return True
+
+
+def load_locale_data(lang: str) -> dict[str, Any] | None:
+    """Load full locale JSON dict if it exists."""
+    import json
+    locale_file = _find_repo_root() / "configs" / "locales" / f"{lang.lower().strip()}.json"
+    if not locale_file.exists():
+        return None
+    try:
+        return json.loads(locale_file.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
 
 def is_locale_reviewed(lang: str) -> bool:
     """Check if a locale file has been explicitly reviewed and signed off by a human."""
@@ -180,11 +272,14 @@ def is_locale_reviewed(lang: str) -> bool:
 def is_locale_allowed(lang: str) -> tuple[bool, bool]:
     """Determine whether a locale is allowed and whether it requires an unreviewed banner.
 
-    Returns:
-        (is_allowed: bool, is_unreviewed_translation: bool)
+    A locale is accepted only when translation_complete is True AND
+    (reviewed is True OR ALLOW_UNREVIEWED_LOCALES/ALLOWED_LOCALES allows it).
     """
     import os
     lang_clean = lang.lower().strip()
+    if not is_locale_complete(lang_clean):
+        return False, False
+
     reviewed = is_locale_reviewed(lang_clean)
     if reviewed:
         return True, False
@@ -199,14 +294,14 @@ def is_locale_allowed(lang: str) -> tuple[bool, bool]:
             return True, True
 
     allow_unreviewed = os.environ.get("ALLOW_UNREVIEWED_LOCALES", "false").lower() in ("true", "1", "yes")
-    if allow_unreviewed and lang_clean in ("en", "hi"):
+    if allow_unreviewed:
         return True, True
 
     return False, False
 
 
 def get_allowed_locales() -> list[dict[str, Any]]:
-    """Return list of allowed locale descriptors based on review status and ALLOW_UNREVIEWED_LOCALES."""
+    """Return list of allowed locale descriptors (must be translation_complete and permitted by review policy)."""
     import json
     import os
     allowed_custom = os.environ.get("ALLOWED_LOCALES")
@@ -224,17 +319,20 @@ def get_allowed_locales() -> list[dict[str, Any]]:
             data = json.loads(p.read_text(encoding="utf-8"))
             code = data.get("language", p.stem)
             name = data.get("language_name", code)
+            complete = is_locale_complete(code)
+            if not complete:
+                continue
             reviewed = bool(
                 data.get("reviewed") is True
                 and data.get("reviewed_by")
                 and data.get("reviewed_on")
             )
             if reviewed:
-                results.append({"code": code, "name": name, "reviewed": True})
+                results.append({"code": code, "name": name, "reviewed": True, "translation_complete": True})
             elif allow_all_custom or (custom_set and code in custom_set):
-                results.append({"code": code, "name": name, "reviewed": False, "unreviewed": True})
-            elif allow_unreviewed and code in ("en", "hi"):
-                results.append({"code": code, "name": name, "reviewed": False, "unreviewed": True})
+                results.append({"code": code, "name": name, "reviewed": False, "unreviewed": True, "translation_complete": True})
+            elif allow_unreviewed:
+                results.append({"code": code, "name": name, "reviewed": False, "unreviewed": True, "translation_complete": True})
         except Exception:
             continue
 

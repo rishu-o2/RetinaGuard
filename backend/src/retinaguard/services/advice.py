@@ -41,8 +41,16 @@ class PatientAdvice(BaseModel):
     review_note: str = "NEEDS CLINICAL REVIEW"
 
 
-def _format_interval(months: Optional[int]) -> str:
-    """Format follow-up interval with proper singular/plural grammar."""
+def _format_interval(months: Optional[int], labels: Optional[dict[str, Any]] = None) -> str:
+    """Format follow-up interval using locale templates (handles 0, 1, plural)."""
+    if labels:
+        if months == 0:
+            return str(labels.get("interval_immediate", "immediate"))
+        val = 12 if months is None else months
+        tpl = labels.get("interval_singular", "{n} month") if val == 1 else labels.get("interval_plural", "{n} months")
+        return str(tpl).replace("{n}", str(val))
+    if months == 0:
+        return "immediate"
     if months is None:
         return "12 months"
     if months == 1:
@@ -50,8 +58,8 @@ def _format_interval(months: Optional[int]) -> str:
     return f"{months} months"
 
 
-def get_locale_advice_template(lang: str = "en") -> dict[str, Any]:
-    """Retrieve patient advice section from locale configuration."""
+def get_locale_full_dict(lang: str = "en") -> dict[str, Any]:
+    """Retrieve full locale dictionary from configs/locales/<lang>.json."""
     clean_lang = lang.lower().strip()
     if clean_lang in _LOCALES_CACHE:
         return _LOCALES_CACHE[clean_lang]
@@ -63,12 +71,16 @@ def get_locale_advice_template(lang: str = "en") -> dict[str, Any]:
 
     try:
         data = json.loads(locale_file.read_text(encoding="utf-8"))
-        advice_section = data.get("patient_advice", {})
-        _LOCALES_CACHE[clean_lang] = advice_section
-        return advice_section
+        _LOCALES_CACHE[clean_lang] = data
+        return data
     except Exception as exc:
-        logger.error("Failed to load advice template for %s: %s", clean_lang, exc)
+        logger.error("Failed to load locale file for %s: %s", clean_lang, exc)
         return {}
+
+
+def get_locale_advice_template(lang: str = "en") -> dict[str, Any]:
+    """Retrieve patient advice section from locale configuration."""
+    return get_locale_full_dict(lang).get("patient_advice", {})
 
 
 def generate_patient_advice(
@@ -79,11 +91,13 @@ def generate_patient_advice(
     language: str = "en",
 ) -> PatientAdvice:
     """Generate structured patient-facing advice using configured locale templates."""
-    advice_tpl = get_locale_advice_template(language)
+    full_locale = get_locale_full_dict(language)
+    advice_tpl = full_locale.get("patient_advice", {})
     if not advice_tpl:
-        advice_tpl = get_locale_advice_template("en")
+        full_locale = get_locale_full_dict("en")
+        advice_tpl = full_locale.get("patient_advice", {})
 
-    interval_str = _format_interval(follow_up_interval_months)
+    interval_str = _format_interval(follow_up_interval_months, full_locale.get("labels"))
 
     # 1. Meaning
     meanings = advice_tpl.get("meaning", {})

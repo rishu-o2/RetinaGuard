@@ -17,6 +17,21 @@
     "URGENT": "Urgent retinal specialist consultation",
     "EMERGENCY": "Immediate specialist evaluation"
   },
+  "urgency_labels": {
+    "ROUTINE": "ROUTINE",
+    "SOON": "SOON",
+    "PRIORITY": "SOON",
+    "URGENT": "URGENT",
+    "EMERGENCY": "EMERGENCY",
+    "UNCERTAIN": "UNCERTAIN"
+  },
+  "urgency_headlines": {
+    "ROUTINE": "Routine rescreening advised: rescreen in {interval}",
+    "SOON": "Referable DR: see an eye specialist within {interval}",
+    "PRIORITY": "Referable DR: see an eye specialist within {interval}",
+    "URGENT": "Urgent specialist evaluation recommended within {interval}",
+    "EMERGENCY": "Sight-threatening DR: immediate specialist intervention required"
+  },
   "referral": {
     "REFERABLE": "Referral recommended for comprehensive dilated eye exam",
     "NON_REFERABLE": "No immediate ophthalmologist referral required",
@@ -29,6 +44,62 @@
   "warnings": {
     "decision_support_only": "RetinaGuard is an assistive decision-support tool, not an autonomous medical diagnosis. All findings must be confirmed by a licensed clinician.",
     "quality_failure": "Image quality is suboptimal for reliable screening. Please recapture or conduct an in-person slit lamp examination."
+  },
+  "headings": {
+    "what_this_means": "What this means",
+    "what_to_do_next": "What to do next",
+    "warning_signs": "Warning signs — seek same-day care",
+    "healthy_habits": "Healthy habits",
+    "nearest_eye_care": "Nearest eye care"
+  },
+  "labels": {
+    "referral_required": "Referral required",
+    "routine_care": "Routine care",
+    "referral_recommended": "Referral recommended",
+    "no_referral_needed": "No referral needed",
+    "estimated_chance_referable": "Estimated chance of referable disease",
+    "follow_up": "Follow-up",
+    "interval_singular": "{n} month",
+    "interval_plural": "{n} months",
+    "interval_immediate": "immediate",
+    "grade_chip_format": "ICDR Grade {g}: {name}",
+    "uncertain_title": "NON-ACTIONABLE: Clinician Review Required",
+    "uncertain_result": "Result: UNCERTAIN",
+    "uncertain_urgency": "Urgency: n/a (clinician review)",
+    "uncertain_recapture": "Please recapture the fundus image — retake the photo if possible. A clinician will review this case. Do not act on this result.",
+    "uncertain_default_reason": "Photo too blurry or non-retinal image detected",
+    "advisory_tag": "English advisory",
+    "screening_details": "Screening ID: {id} · Eye: {eye} · Camera: {camera}"
+  },
+  "ui": {
+    "app_subtitle": "Retinal screening decision support",
+    "prototype_banner": "Research prototype. Not a medical device. Not clinically validated.",
+    "screening_language": "Screening language",
+    "consent_text": "I consent to automated retinal screening. No personal patient identifiers or biometric tokens are stored.",
+    "direct_camera_hint": "(Direct camera)",
+    "gallery_hint": "(Gallery / files)",
+    "analysing_title": "Analysing…",
+    "analysing_steps": [
+      "Checking the photo",
+      "Grading",
+      "Preparing your advice"
+    ],
+    "buttons": {
+      "take_photo": "Take photo",
+      "choose_from_gallery": "Choose from gallery",
+      "play_audio": "Play audio",
+      "screen_another_photo": "Screen another photo",
+      "how_this_result_was_made": "How this result was made",
+      "back_to_result": "← Back to result",
+      "review": "Review",
+      "screener": "Screener",
+      "my_screenings": "My screenings",
+      "log_out": "Log out",
+      "effects_3d": "3D effects"
+    },
+    "unreviewed_banner": "Unreviewed translation — pending clinical validation",
+    "provisional_banner": "Provisional, will be re-checked when online",
+    "provisional_pdf_note": "Provisional report: Final PDF available after online sync"
   },
   "patient_advice": {
     "content_reviewed": false,
