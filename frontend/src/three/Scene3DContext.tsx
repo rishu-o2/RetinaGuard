@@ -50,6 +50,7 @@ interface Scene3DContextValue {
   ) => void;
   setSlotVisible: (kind: SceneSlotKind, visible: boolean) => void;
   unregisterSlot: (kind: SceneSlotKind) => void;
+  replayPipeline: () => void;
 }
 
 const Scene3DContext = createContext<Scene3DContextValue>({
@@ -61,6 +62,7 @@ const Scene3DContext = createContext<Scene3DContextValue>({
   registerSlot: () => {},
   setSlotVisible: () => {},
   unregisterSlot: () => {},
+  replayPipeline: () => {},
 });
 
 export function Scene3DProvider({ children }: { children: React.ReactNode }) {
@@ -228,6 +230,10 @@ export function Scene3DProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const replayPipeline = useCallback(() => {
+    engineRef.current?.replayPipeline();
+  }, []);
+
   return (
     <Scene3DContext.Provider
       value={{
@@ -239,16 +245,19 @@ export function Scene3DProvider({ children }: { children: React.ReactNode }) {
         registerSlot,
         setSlotVisible,
         unregisterSlot,
+        replayPipeline,
       }}
     >
-      {/* Single shared WebGL canvas behind cards (aria-hidden) */}
+      {/* Single shared WebGL canvas behind cards (aria-hidden), sized by container ResizeObserver */}
       {canUse3D && (
-        <canvas
-          ref={canvasRef}
-          data-testid="shared-3d-canvas"
-          aria-hidden="true"
-          className="fixed inset-0 w-full h-full pointer-events-none z-0"
-        />
+        <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
+          <canvas
+            ref={canvasRef}
+            data-testid="shared-3d-canvas"
+            aria-hidden="true"
+            className="block w-full h-full pointer-events-none"
+          />
+        </div>
       )}
       {children}
     </Scene3DContext.Provider>

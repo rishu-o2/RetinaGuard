@@ -1,8 +1,22 @@
 import { useState, useEffect, useRef } from "react";
-import { ShieldCheck, Sparkles, Check, Bot } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpen,
+  Check,
+  Clock,
+  Eye,
+  Link as LinkIcon,
+  Minus,
+  RotateCcw,
+  ShieldCheck,
+  AlertTriangle,
+  Volume2,
+  ChevronDown,
+} from "lucide-react";
 import { AgentTraceItem } from "./TracePanel";
 import { TOKENS } from "./tokens";
 import { ProjectedNode2D, Scene3DSlot, useScene3D } from "./three/Scene3DContext";
+import { formatIntervalLocale, t, type LocaleData } from "./i18n";
 
 export type PipelineState = "standby" | "running" | "done";
 
@@ -11,45 +25,104 @@ export interface PipelinePanelProps {
   trace?: AgentTraceItem[];
   screeningId?: string;
   resultPayload?: any;
+  locale?: LocaleData | null;
+  language?: string;
+  voiceProviderName?: string;
+  onBack?: () => void;
   className?: string;
 }
 
 interface NodeDef {
-  id: string;
+  id: "vision" | "guideline" | "safety" | "audit" | "voice";
   key: string;
-  label: string;
-  x: number;
-  y: number;
-  color: string;
+  defaultLabel: string;
+  xPct: number;
 }
 
 const PIPELINE_NODES: NodeDef[] = [
-  { id: "vision", key: "vision", label: "Vision", x: 18, y: 30, color: TOKENS.pipeline.nodes.vision },
-  { id: "guideline", key: "guideline", label: "Guidelines", x: 36, y: 68, color: TOKENS.pipeline.nodes.guideline },
-  { id: "safety", key: "safety", label: "Safety", x: 54, y: 26, color: TOKENS.pipeline.nodes.safety },
-  { id: "audit", key: "audit", label: "Audit", x: 72, y: 72, color: TOKENS.pipeline.nodes.audit },
-  { id: "voice", key: "voice", label: "Voice", x: 86, y: 34, color: TOKENS.pipeline.nodes.voice },
+  { id: "vision", key: "vision", defaultLabel: "Vision", xPct: 12 },
+  { id: "guideline", key: "guideline", defaultLabel: "Guidelines", xPct: 31 },
+  { id: "safety", key: "safety", defaultLabel: "Safety", xPct: 50 },
+  { id: "audit", key: "audit", defaultLabel: "Audit", xPct: 69 },
+  { id: "voice", key: "voice", defaultLabel: "Voice", xPct: 88 },
 ];
 
-const EDGES = [
-  { id: "vision-guideline", x1: 18, y1: 30, x2: 36, y2: 68, color: TOKENS.pipeline.nodes.vision },
-  { id: "guideline-safety", x1: 36, y1: 68, x2: 54, y2: 26, color: TOKENS.pipeline.nodes.guideline },
-  { id: "safety-audit", x1: 54, y1: 26, x2: 72, y2: 72, color: TOKENS.pipeline.nodes.safety },
-  { id: "audit-voice", x1: 72, y1: 72, x2: 86, y2: 34, color: TOKENS.pipeline.nodes.audit },
-];
+const TECH_DETAILS_STORAGE_KEY = "retinaguard_pipeline_tech_open";
+
+function NodeIcon({ id, className, style }: { id: string; className?: string; style?: React.CSSProperties }) {
+  switch (id) {
+    case "vision":
+      return <Eye className={className} style={style} />;
+    case "guideline":
+      return <BookOpen className={className} style={style} />;
+    case "safety":
+      return <ShieldCheck className={className} style={style} />;
+    case "audit":
+      return <LinkIcon className={className} style={style} />;
+    case "voice":
+    default:
+      return <Volume2 className={className} style={style} />;
+  }
+}
+
+function readTechDetailsOpen(): boolean {
+  try {
+    if (typeof sessionStorage !== "undefined") {
+      return sessionStorage.getItem(TECH_DETAILS_STORAGE_KEY) === "true";
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
+function writeTechDetailsOpen(open: boolean) {
+  try {
+    if (typeof sessionStorage !== "undefined") {
+      sessionStorage.setItem(TECH_DETAILS_STORAGE_KEY, open ? "true" : "false");
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getPipelineText(locale: LocaleData | null | undefined, path: string, fallback: string, vars?: Record<string, string | number>): string {
+  const val = t(locale ?? null, path, vars);
+  if (val === path) {
+    if (!vars) return fallback;
+    return fallback.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? `{${k}}`));
+  }
+  return val;
+}
 
 export function PipelinePanel({
   state,
   trace,
   screeningId,
   resultPayload,
+  locale = null,
+  language = "en",
+  voiceProviderName,
+  onBack,
   className = "",
 }: PipelinePanelProps) {
-  const [mobileExpanded, setMobileExpanded] = useState(false);
   const [projectedNodes, setProjectedNodes] = useState<ProjectedNode2D[]>([]);
   const [orbitEl, setOrbitEl] = useState<HTMLDivElement | null>(null);
-  const terminalRef = useRef<HTMLDivElement>(null);
-  const { canUse3D, engineReady } = useScene3D();
+  const [highlightedStep, setHighlightedStep] = useState<string | null>(null);
+  const [replayNonce, setReplayNonce] = useState(0);
+  const [techOpen, setTechOpen] = useState<boolean>(() => readTechDetailsOpen());
+
+  const stepRefs = useRef<Record<string, HTMLLIElement | null>>({});
+  const highlightTimerRef = useRef<number | null>(null);
+  const { canUse3D, engineReady, replayPipeline } = useScene3D();
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
 
   // Map trace items by normalized key
   const traceMap: Record<string, AgentTraceItem> = {};
@@ -60,350 +133,557 @@ export function PipelinePanel({
     });
   }
 
-  // Derive audit shortened hash
+  // Real sum of per-agent times (never invented)
+  const totalMs =
+    trace && Array.isArray(trace) && trace.length > 0
+      ? trace.reduce((sum, item) => sum + (Number(item.duration_ms) || 0), 0)
+      : 0;
+  const totalMsDisplay = Number.isInteger(totalMs) ? String(totalMs) : totalMs.toFixed(1);
+
   const rawAuditHash = resultPayload?.audit_hash || screeningId || "7e83bc214a19";
   const auditShortHash =
     rawAuditHash.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12).toLowerCase() || "7e83bc214a19";
 
-  // Check if early exit occurred
   const hasEarlyExit =
-    trace?.some((t) => t.status === "early_exit") ||
-    resultPayload?.is_uncertain ||
+    trace?.some((tr) => tr.status === "early_exit") ||
+    Boolean(resultPayload?.is_uncertain) ||
     false;
 
-  useEffect(() => {
-    if (terminalRef.current) {
-      terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
-    }
-  }, [state, trace]);
-
-  const currentStateName =
-    state === "standby" ? "STANDBY" : state === "running" ? "VISION" : "DONE";
+  const isUncertain =
+    Boolean(resultPayload?.is_uncertain) || resultPayload?.referral === "UNCERTAIN";
 
   const show3DPipeline = canUse3D && engineReady;
 
+  const handleNodeClick = (nodeId: string) => {
+    setHighlightedStep(nodeId);
+    const el = stepRefs.current[nodeId];
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => setHighlightedStep(null), 2200);
+  };
+
+  const handleReplay = () => {
+    setReplayNonce((n) => n + 1);
+    replayPipeline();
+  };
+
+  // Build plain localized sentence for each step from real payload values
+  const buildStepSentence = (id: NodeDef["id"]): string => {
+    if (state === "standby") {
+      return getPipelineText(locale, "pipeline.summary_standby", "Awaiting retinal image from the screener.");
+    }
+    if (state === "running") {
+      return getPipelineText(locale, "pipeline.summary_running", "Running five-agent clinical pipeline…");
+    }
+
+    if (id === "vision") {
+      if (isUncertain) {
+        const reason =
+          resultPayload?.rejection_reason ||
+          (Array.isArray(resultPayload?.uncertainty_reasons) && resultPayload.uncertainty_reasons[0]) ||
+          getPipelineText(locale, "pipeline.default_rejection_reason", "the image quality check did not pass");
+        return getPipelineText(
+          locale,
+          "pipeline.steps.vision_rejected",
+          "The photo could not be used: {reason}.",
+          { reason }
+        );
+      }
+      const g = resultPayload?.grade ?? 0;
+      const pRaw =
+        resultPayload?.p_referable !== null && resultPayload?.p_referable !== undefined
+          ? resultPayload.p_referable
+          : resultPayload?.confidence;
+      const p = pRaw !== null && pRaw !== undefined ? (Number(pRaw) * 100).toFixed(1) : "0.0";
+      return getPipelineText(
+        locale,
+        "pipeline.steps.vision",
+        "Checked the photo and graded it: grade {g}. Estimated chance of referable disease: {p}%.",
+        { g, p }
+      );
+    }
+
+    if (id === "guideline") {
+      const tr = traceMap.guideline;
+      if (tr?.status === "skipped" || (hasEarlyExit && isUncertain && !resultPayload?.guideline_sources?.length)) {
+        return getPipelineText(
+          locale,
+          "pipeline.steps.guideline",
+          "Wrote the explanation from {source}.",
+          { source: getPipelineText(locale, "pipeline.standard_templates", "standard templates") }
+        );
+      }
+      const sources =
+        Array.isArray(resultPayload?.guideline_sources) && resultPayload.guideline_sources.length > 0
+          ? resultPayload.guideline_sources.join(", ")
+          : getPipelineText(locale, "pipeline.standard_templates", "standard templates");
+      return getPipelineText(locale, "pipeline.steps.guideline", "Wrote the explanation from {source}.", {
+        source: sources,
+      });
+    }
+
+    if (id === "safety") {
+      if (isUncertain) {
+        return getPipelineText(locale, "pipeline.steps.safety_uncertain", "Sent for clinician review.");
+      }
+      const rawUrg = (resultPayload?.urgency || "ROUTINE").toUpperCase();
+      const urgKey = rawUrg === "PRIORITY" ? "SOON" : rawUrg;
+      const urgencyWord = getPipelineText(locale, `urgency_labels.${urgKey}`, rawUrg);
+      const months = resultPayload?.follow_up_interval_months ?? resultPayload?.follow_up_months ?? 12;
+      const interval = formatIntervalLocale(locale, months);
+      return getPipelineText(
+        locale,
+        "pipeline.steps.safety",
+        "Applied fixed rules: {urgency}, next check in {interval}.",
+        { urgency: urgencyWord, interval }
+      );
+    }
+
+    if (id === "audit") {
+      const recordNum = resultPayload?.audit_record_number ?? "#01";
+      const intact = resultPayload?.audit_chain_intact !== false;
+      const statusWord = intact
+        ? getPipelineText(locale, "pipeline.chain_intact", "intact")
+        : getPipelineText(locale, "pipeline.chain_broken", "broken");
+      return getPipelineText(
+        locale,
+        "pipeline.steps.audit",
+        "Saved to the tamper-evident log (record {n}, chain {status}).",
+        { n: recordNum, status: statusWord }
+      );
+    }
+
+    // voice
+    const langCode = (resultPayload?.report_requested_lang || language || "en").toLowerCase();
+    const langDisplay =
+      langCode === "hi"
+        ? language === "hi"
+          ? "हिन्दी"
+          : "Hindi"
+        : language === "hi"
+        ? "अंग्रेज़ी"
+        : "English";
+    const provider = resultPayload?.voice_provider || voiceProviderName || "Browser voice";
+    return getPipelineText(locale, "pipeline.steps.voice", "Prepared {language} audio with {provider}.", {
+      language: langDisplay,
+      provider,
+    });
+  };
+
+  // Flat HTML/SVG fallback stage (WebGL unavailable, reduced-motion, saveData, <=2 cores, or 3D off)
   const svgFallbackGraph = (
     <div
+      data-testid="pipeline-stage-fallback"
       className="relative w-full h-full overflow-hidden select-none"
-      style={{ backgroundColor: TOKENS.pipeline.bg }}
+      style={{ backgroundColor: TOKENS.pipeline.stage }}
     >
-      <svg className="absolute inset-0 w-full h-full pointer-events-none z-10">
-        {EDGES.map((edge) => {
-          const isSettled = state === "done" || state === "running";
+      <svg className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        {PIPELINE_NODES.slice(0, -1).map((node, i) => {
+          const next = PIPELINE_NODES[i + 1];
           return (
             <line
-              key={edge.id}
-              x1={`${edge.x1}%`}
-              y1={`${edge.y1}%`}
-              x2={`${edge.x2}%`}
-              y2={`${edge.y2}%`}
-              stroke={edge.color}
-              strokeWidth="1.5"
-              strokeOpacity={isSettled ? "0.55" : "0.2"}
+              key={node.id}
+              x1={`${node.xPct}%`}
+              y1="38%"
+              x2={`${next.xPct}%`}
+              y2="38%"
+              stroke={TOKENS.pipeline.accent}
+              strokeWidth="2"
+              strokeOpacity={state === "standby" ? "0.3" : "0.6"}
             />
           );
         })}
         {hasEarlyExit && state === "done" && (
           <path
-            d="M 18% 30% Q 36% 10% 54% 26%"
+            d="M 12% 38% Q 31% 12% 50% 38%"
             fill="none"
             stroke={TOKENS.pipeline.earlyExit}
-            strokeWidth="2"
-            strokeDasharray="3 3"
+            strokeWidth="2.5"
+            strokeDasharray="4 4"
           />
         )}
       </svg>
 
       {PIPELINE_NODES.map((node) => {
-        const traceItem = traceMap[node.id] || traceMap[node.key];
-        const isPassed = traceItem?.status === "passed";
-        const isEarlyExit = traceItem?.status === "early_exit";
-        const isSkipped = traceItem?.status === "skipped" || (hasEarlyExit && node.id === "guideline");
-        const isRunning = state === "running";
-        const isDone = state === "done";
-
-        const statusText = isRunning
-          ? "evaluating…"
-          : isDone
-          ? isPassed
-            ? "passed"
-            : isEarlyExit
-            ? "early exit"
-            : isSkipped
-            ? "skipped"
-            : "done"
-          : "standby";
+        const tr = traceMap[node.id] || traceMap[node.key];
+        const isSkipped = tr?.status === "skipped" || (hasEarlyExit && node.id === "guideline");
+        const isEarly = tr?.status === "early_exit";
+        const nodeLabel = getPipelineText(locale, `pipeline.nodes.${node.id}`, node.defaultLabel);
+        const ringColor = isEarly
+          ? TOKENS.pipeline.earlyExit
+          : isSkipped
+          ? TOKENS.pipeline.skipped
+          : TOKENS.pipeline.nodeRing;
 
         return (
-          <div
+          <button
             key={node.id}
-            className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1 z-20"
-            style={{ left: `${node.x}%`, top: `${node.y}%`, opacity: isSkipped ? 0.45 : 1 }}
+            type="button"
+            onClick={() => handleNodeClick(node.id)}
+            className="absolute -translate-x-1/2 flex flex-col items-center cursor-pointer focus:outline-none group"
+            style={{
+              left: `${node.xPct}%`,
+              top: "14%",
+              opacity: isSkipped ? 0.48 : 1,
+            }}
           >
             <div
-              className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center border"
+              className="w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border-2 transition-transform group-hover:scale-105"
               style={{
-                backgroundColor: TOKENS.pipeline.headerBg,
-                borderColor: isEarlyExit ? TOKENS.pipeline.earlyExit : node.color,
+                backgroundColor: TOKENS.pipeline.nodeBg,
+                borderColor: ringColor,
+                boxShadow: TOKENS.shadows.card,
               }}
             >
-              <Bot
-                className="w-5 h-5 sm:w-6 sm:h-6"
+              <NodeIcon
+                id={node.id}
+                className="w-5 h-5"
                 style={{
-                  color: isEarlyExit
+                  color: isEarly
                     ? TOKENS.pipeline.earlyExit
                     : isSkipped
                     ? TOKENS.pipeline.skipped
-                    : node.color,
+                    : TOKENS.pipeline.accent,
                 }}
               />
             </div>
-            <div className="flex flex-col items-center">
-              <span
-                className="text-[11px] font-mono font-medium"
-                style={{ color: TOKENS.pipeline.text }}
+
+            <div
+              className="mt-3 px-2 py-0.5 rounded-lg border text-center"
+              style={{
+                backgroundColor: TOKENS.card,
+                borderColor: isEarly ? TOKENS.pipeline.earlyExit : TOKENS.border,
+                boxShadow: TOKENS.shadows.card,
+              }}
+            >
+              <div className="text-[11px] font-medium whitespace-nowrap" style={{ color: TOKENS.ink }}>
+                {nodeLabel}
+              </div>
+              <div
+                className="text-[10px] font-mono whitespace-nowrap"
+                style={{ color: isEarly ? TOKENS.pipeline.earlyExit : TOKENS.secondary }}
               >
-                {node.label}
-              </span>
-              <span className="text-[10px] font-mono" style={{ color: TOKENS.pipeline.textMuted }}>
-                {isDone && traceItem && traceItem.duration_ms !== undefined
-                  ? `${Number(traceItem.duration_ms).toFixed(1)} ms`
-                  : statusText.toUpperCase()}
-              </span>
+                {state === "done" && tr && tr.duration_ms !== undefined
+                  ? `${Number(tr.duration_ms).toFixed(1)} ms`
+                  : state === "running"
+                  ? "…"
+                  : "STANDBY"}
+              </div>
             </div>
-          </div>
+          </button>
         );
       })}
     </div>
   );
 
+  const summaryLine =
+    state === "done"
+      ? getPipelineText(
+          locale,
+          "pipeline.summary_done",
+          "Five agents ran in {total} ms. Replayed from the server record.",
+          { total: totalMsDisplay }
+        )
+      : state === "running"
+      ? getPipelineText(locale, "pipeline.summary_running", "Running five-agent clinical pipeline…")
+      : getPipelineText(locale, "pipeline.summary_standby", "Awaiting retinal image from the screener.");
+
   return (
-    <div
+    <section
       data-testid="pipeline-panel"
-      className={`rounded-2xl border shadow-2xl overflow-hidden flex flex-col relative ${className}`}
+      className={`rounded-2xl border overflow-hidden flex flex-col ${className}`}
       style={{
-        backgroundColor: show3DPipeline ? "transparent" : TOKENS.pipeline.bg,
-        borderColor: TOKENS.pipeline.border,
-        color: TOKENS.pipeline.text,
+        backgroundColor: show3DPipeline ? "transparent" : TOKENS.card,
+        borderColor: TOKENS.border,
+        boxShadow: TOKENS.shadows.card,
+        color: TOKENS.ink,
       }}
     >
-      {/* Top Bar */}
+      {/* Header */}
       <div
-        className="flex items-center justify-between px-4 py-3 border-b z-20"
+        className="px-4 sm:px-5 py-3.5 border-b space-y-1.5"
         style={{
-          backgroundColor: TOKENS.pipeline.headerBg,
-          borderColor: TOKENS.pipeline.border,
+          backgroundColor: TOKENS.card,
+          borderColor: TOKENS.border,
         }}
       >
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div
-            className="flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-medium"
-            style={{
-              borderColor: TOKENS.pipeline.accent,
-              color: TOKENS.pipeline.accent,
-            }}
-          >
-            <span
-              className="w-1.5 h-1.5 rounded-full"
-              style={{ backgroundColor: TOKENS.pipeline.accent }}
-            />
-            <span>LIVE</span>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="sticky top-2 sm:static inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl border text-sm font-medium cursor-pointer"
+                style={{
+                  backgroundColor: TOKENS.page,
+                  borderColor: TOKENS.border,
+                  color: TOKENS.primary,
+                }}
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>{getPipelineText(locale, "pipeline.back_to_result", "Back to result")}</span>
+              </button>
+            )}
+            <h2 className="text-base sm:text-lg font-medium tracking-tight" style={{ color: TOKENS.ink }}>
+              {getPipelineText(locale, "pipeline.title", "How this result was made")}
+            </h2>
           </div>
 
-          <h3
-            className="text-xs font-medium tracking-wider uppercase"
-            style={{ color: TOKENS.pipeline.accent }}
-          >
-            Multi-Agent Pipeline
-          </h3>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleReplay}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium cursor-pointer"
+              style={{
+                backgroundColor: TOKENS.pipeline.stage,
+                borderColor: TOKENS.border,
+                color: TOKENS.primary,
+              }}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{getPipelineText(locale, "pipeline.replay", "Replay")}</span>
+            </button>
 
-          <span
-            className="text-[10px] font-mono hidden sm:inline"
-            style={{ color: TOKENS.pipeline.textMuted }}
-          >
-            STATE: {currentStateName}
-          </span>
+            <span
+              className="text-xs font-medium uppercase px-2.5 py-1 rounded-full tracking-wider"
+              style={{
+                backgroundColor:
+                  state === "done"
+                    ? TOKENS.pipeline.doneChipBg
+                    : state === "running"
+                    ? TOKENS.pipeline.earlyExitBg
+                    : TOKENS.surfaceSubtle,
+                color:
+                  state === "done"
+                    ? TOKENS.pipeline.doneChipText
+                    : state === "running"
+                    ? TOKENS.pipeline.earlyExitText
+                    : TOKENS.secondary,
+              }}
+            >
+              {state === "running" ? "RUNNING" : state === "done" ? "DONE" : "STANDBY"}
+            </span>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setMobileExpanded((prev) => !prev)}
-            className="md:hidden text-[10px] font-medium border rounded px-2 py-0.5"
-            style={{
-              color: TOKENS.pipeline.accent,
-              borderColor: TOKENS.pipeline.border,
-              backgroundColor: TOKENS.pipeline.bg,
-            }}
-          >
-            {mobileExpanded ? "Collapse" : "Expand"}
-          </button>
-
-          <span
-            className="text-[10px] font-medium uppercase px-2.5 py-0.5 rounded-full tracking-wider border"
-            style={{
-              borderColor:
-                state === "running" ? TOKENS.pipeline.earlyExit : TOKENS.pipeline.accent,
-              color:
-                state === "running"
-                  ? TOKENS.pipeline.earlyExit
-                  : state === "done"
-                  ? TOKENS.pipeline.accent
-                  : TOKENS.pipeline.textMuted,
-            }}
-          >
-            {state === "running" ? "RUNNING" : state === "done" ? "DONE" : "STANDBY"}
-          </span>
-        </div>
+        <p className="text-xs sm:text-sm" style={{ color: TOKENS.secondary }}>
+          {summaryLine}
+        </p>
       </div>
 
-      {/* Main Body */}
-      <div className={`${mobileExpanded ? "flex" : "hidden md:flex"} flex-col flex-1 min-h-0`}>
-        {/* UPPER SECTION: 3D Dark Navy Graph (or SVG fallback) */}
-        <div
-          ref={setOrbitEl}
-          className="relative w-full h-72 sm:h-80 overflow-hidden select-none border-b cursor-grab active:cursor-grabbing"
-          style={{
-            borderColor: TOKENS.pipeline.border,
-            backgroundColor: show3DPipeline ? "transparent" : TOKENS.pipeline.bg,
-          }}
-        >
-          {/* Caption */}
-          <div
-            className="absolute top-2.5 left-4 text-[11px] font-mono z-20 flex items-center gap-2 pointer-events-none"
-            style={{ color: TOKENS.pipeline.textMuted }}
-          >
-            <span>3D Agent Graph</span>
-            <span className="italic">
-              {state === "done" ? "Replayed from the server trace" : "Real-time orchestration"}
-            </span>
-            {show3DPipeline && (
-              <span className="hidden sm:inline opacity-75">· Drag to rotate, scroll to zoom</span>
-            )}
-          </div>
+      {/* Stage: 180px mobile / 240px desktop, light stage #E4F0F1, overflow hidden */}
+      <div
+        ref={setOrbitEl}
+        key={replayNonce}
+        className="relative w-full h-[180px] sm:h-[240px] overflow-hidden select-none border-b cursor-grab active:cursor-grabbing"
+        style={{
+          borderColor: TOKENS.border,
+          backgroundColor: show3DPipeline ? "transparent" : TOKENS.pipeline.stage,
+        }}
+      >
+        <Scene3DSlot
+          kind="pipeline-graph"
+          width="100%"
+          height="100%"
+          trace={trace}
+          isUncertain={hasEarlyExit}
+          pipelineState={state}
+          orbitEl={orbitEl}
+          onProjectNodes={setProjectedNodes}
+          fallback={svgFallbackGraph}
+        />
 
-          <Scene3DSlot
-            kind="pipeline-graph"
-            width="100%"
-            height="100%"
-            trace={trace}
-            isUncertain={hasEarlyExit}
-            pipelineState={state}
-            orbitEl={orbitEl}
-            onProjectNodes={setProjectedNodes}
-            fallback={svgFallbackGraph}
-          />
-
-          {/* HTML Label Overlays tracking 3D projected nodes */}
-          {show3DPipeline && projectedNodes.length > 0 && (
-            <div className="absolute inset-0 pointer-events-none z-20">
-              {projectedNodes.map((n) => {
-                const traceItem = traceMap[n.id] || traceMap[n.id.replace(/s$/, "")];
-                const isSkipped =
-                  traceItem?.status === "skipped" || (hasEarlyExit && n.id === "guideline");
-                const isEarly = traceItem?.status === "early_exit";
-                return (
+        {/* Icon + label card overlays tracking 3D projected nodes (never overlapping lines) */}
+        {show3DPipeline && projectedNodes.length > 0 && (
+          <div className="absolute inset-0 pointer-events-none z-20">
+            {projectedNodes.map((n) => {
+              const tr = traceMap[n.id] || traceMap[n.id.replace(/s$/, "")];
+              const isSkipped = tr?.status === "skipped" || (hasEarlyExit && n.id === "guideline");
+              const isEarly = tr?.status === "early_exit";
+              const nodeLabel = getPipelineText(locale, `pipeline.nodes.${n.id}`, n.label);
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => handleNodeClick(n.id)}
+                  className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer focus:outline-none"
+                  style={{
+                    left: `${n.x}px`,
+                    top: `${n.y}px`,
+                    opacity: isSkipped ? 0.48 : 1,
+                  }}
+                >
+                  <div className="w-10 h-10 flex items-center justify-center">
+                    <NodeIcon
+                      id={n.id}
+                      className="w-4 h-4 sm:w-5 sm:h-5"
+                      style={{
+                        color: isEarly
+                          ? TOKENS.pipeline.earlyExit
+                          : isSkipped
+                          ? TOKENS.pipeline.skipped
+                          : TOKENS.pipeline.accent,
+                      }}
+                    />
+                  </div>
                   <div
-                    key={n.id}
-                    className="absolute -translate-x-1/2 flex flex-col items-center px-2 py-0.5 rounded-md border text-center"
+                    className="mt-4 px-2 py-0.5 rounded-lg border text-center"
                     style={{
-                      left: `${n.x}px`,
-                      top: `${n.y + 24}px`,
-                      backgroundColor: TOKENS.pipeline.headerBg,
-                      borderColor: isEarly ? TOKENS.pipeline.earlyExit : TOKENS.pipeline.border,
-                      opacity: isSkipped ? 0.48 : 0.95,
+                      backgroundColor: TOKENS.card,
+                      borderColor: isEarly ? TOKENS.pipeline.earlyExit : TOKENS.border,
+                      boxShadow: TOKENS.shadows.card,
                     }}
                   >
-                    <span
-                      className="text-[11px] font-mono font-medium"
-                      style={{ color: TOKENS.pipeline.text }}
-                    >
-                      {n.label}
-                    </span>
-                    <span
-                      className="text-[10px] font-mono"
+                    <div className="text-[11px] font-medium whitespace-nowrap" style={{ color: TOKENS.ink }}>
+                      {nodeLabel}
+                    </div>
+                    <div
+                      className="text-[10px] font-mono whitespace-nowrap"
                       style={{
-                        color: isEarly ? TOKENS.pipeline.earlyExit : TOKENS.pipeline.accent,
+                        color: isEarly ? TOKENS.pipeline.earlyExit : TOKENS.secondary,
                       }}
                     >
-                      {state === "done" && traceItem && traceItem.duration_ms !== undefined
-                        ? `${Number(traceItem.duration_ms).toFixed(1)} ms`
+                      {state === "done" && tr && tr.duration_ms !== undefined
+                        ? `${Number(tr.duration_ms).toFixed(1)} ms`
                         : n.status.toUpperCase()}
-                    </span>
+                    </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* LOWER SECTION: Plain DOM Telemetry Ledger */}
-        <div
-          className="flex-1 min-h-[190px] p-3.5 sm:p-4 flex flex-col z-20 overflow-hidden"
-          style={{ backgroundColor: TOKENS.pipeline.ledgerBg }}
-        >
-          <div
-            className="flex items-center justify-between pb-2 border-b font-mono text-[11px] shrink-0"
-            style={{
-              borderColor: TOKENS.pipeline.border,
-              color: TOKENS.pipeline.textMuted,
-            }}
-          >
-            <span
-              className="flex items-center gap-1.5 font-medium tracking-wider"
-              style={{ color: TOKENS.pipeline.accent }}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              TELEMETRY LEDGER
-            </span>
-            <div className="flex items-center gap-2 text-[10px]">
-              <span className="flex items-center gap-1">
-                <Sparkles className="w-2.5 h-2.5" style={{ color: TOKENS.pipeline.accent }} /> SYNCED
-              </span>
-              <span>:8000</span>
-            </div>
+                </button>
+              );
+            })}
           </div>
+        )}
+      </div>
+
+      {/* Main Content: Accessible Step List */}
+      <div className="p-4 sm:p-5 space-y-4" style={{ backgroundColor: TOKENS.card }}>
+        <ol className="divide-y" style={{ borderColor: TOKENS.border }}>
+          {PIPELINE_NODES.map((node) => {
+            const tr = traceMap[node.id] || traceMap[node.key];
+            const isSkipped = tr?.status === "skipped" || (hasEarlyExit && node.id === "guideline");
+            const isEarly = tr?.status === "early_exit";
+            const isHighlighted = highlightedStep === node.id;
+            const nodeLabel = getPipelineText(locale, `pipeline.nodes.${node.id}`, node.defaultLabel);
+
+            return (
+              <li
+                key={node.id}
+                ref={(el) => {
+                  stepRefs.current[node.id] = el;
+                }}
+                data-testid={`pipeline-step-${node.id}`}
+                className="py-3 px-2.5 rounded-xl transition-colors flex items-start gap-3"
+                style={{
+                  backgroundColor: isHighlighted ? TOKENS.pipeline.highlightBg : "transparent",
+                  borderColor: TOKENS.border,
+                  opacity: isSkipped && state === "done" ? 0.65 : 1,
+                }}
+              >
+                <span
+                  className="mt-0.5 w-7 h-7 rounded-full flex items-center justify-center shrink-0 border"
+                  style={{
+                    backgroundColor: isEarly
+                      ? TOKENS.pipeline.earlyExitBg
+                      : state === "done" && !isSkipped
+                      ? TOKENS.pipeline.doneChipBg
+                      : TOKENS.surfaceSubtle,
+                    borderColor: isEarly
+                      ? TOKENS.pipeline.earlyExit
+                      : TOKENS.border,
+                    color: isEarly
+                      ? TOKENS.pipeline.earlyExitText
+                      : state === "done" && !isSkipped
+                      ? TOKENS.pipeline.doneChipText
+                      : TOKENS.secondary,
+                  }}
+                >
+                  {state === "done" ? (
+                    isEarly ? (
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                    ) : isSkipped ? (
+                      <Minus className="w-3.5 h-3.5" />
+                    ) : (
+                      <Check className="w-3.5 h-3.5" />
+                    )
+                  ) : (
+                    <Clock className="w-3.5 h-3.5" />
+                  )}
+                </span>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium" style={{ color: TOKENS.ink }}>
+                      {nodeLabel}
+                    </span>
+                    {state === "done" && tr && tr.duration_ms !== undefined && (
+                      <span className="text-xs font-mono shrink-0" style={{ color: TOKENS.secondary }}>
+                        {Number(tr.duration_ms).toFixed(1)} ms
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-sm mt-0.5 leading-relaxed" style={{ color: TOKENS.secondary }}>
+                    {buildStepSentence(node.id)}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+
+        {/* Collapsed Technical Details (remembers state in sessionStorage) */}
+        <details
+          open={techOpen}
+          onToggle={(e) => {
+            const open = (e.currentTarget as HTMLDetailsElement).open;
+            setTechOpen(open);
+            writeTechDetailsOpen(open);
+          }}
+          className="rounded-xl border overflow-hidden"
+          style={{
+            backgroundColor: TOKENS.pipeline.ledgerBg,
+            borderColor: TOKENS.border,
+          }}
+        >
+          <summary
+            className="px-3.5 py-2.5 text-xs font-medium cursor-pointer select-none flex items-center justify-between"
+            style={{ color: TOKENS.ink }}
+          >
+            <span>{getPipelineText(locale, "pipeline.technical_details", "Technical details")}</span>
+            <ChevronDown className={`w-4 h-4 transition-transform ${techOpen ? "rotate-180" : ""}`} />
+          </summary>
 
           <div
-            ref={terminalRef}
-            className="flex-1 overflow-y-auto space-y-2 font-mono text-[11px] pr-1 mt-2.5"
+            className="px-3.5 pb-3.5 pt-2 border-t space-y-2 font-mono text-xs"
+            style={{ borderColor: TOKENS.border, color: TOKENS.ink }}
           >
             {state === "standby" && (
-              <div
-                className="flex items-center gap-2 italic py-6 justify-center"
-                style={{ color: TOKENS.pipeline.textMuted }}
-              >
-                <span>Awaiting retinal image from the screener interface...</span>
+              <div className="italic py-2" style={{ color: TOKENS.secondary }}>
+                Awaiting retinal image from the screener interface...
               </div>
             )}
 
             {state === "running" && (
-              <div className="space-y-1.5 py-2" style={{ color: TOKENS.pipeline.accent }}>
+              <div className="space-y-1 py-1" style={{ color: TOKENS.primary }}>
                 <div>&gt; [ACQUISITION] Client-side fundus pre-check passed...</div>
                 <div>&gt; [DISPATCH] Initiating 5-agent LangGraph workflow...</div>
-                <div style={{ color: TOKENS.pipeline.textMuted }}>
+                <div style={{ color: TOKENS.secondary }}>
                   &gt; [PIPELINE] Evaluating quality gate, ONNX model, and clinical rules...
                 </div>
               </div>
             )}
 
             {state === "done" && (
-              <div className="space-y-2">
-                {/* 1. Vision */}
-                <div
-                  className="flex flex-col gap-0.5 border-l-2 pl-2.5 py-1 rounded-r"
-                  style={{
-                    borderColor: TOKENS.pipeline.nodes.vision,
-                    backgroundColor: TOKENS.pipeline.headerBg,
-                  }}
-                >
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span style={{ color: TOKENS.pipeline.nodes.vision }}>[VISION]</span>
-                    <span className="flex items-center gap-1" style={{ color: TOKENS.pipeline.accent }}>
-                      <Check className="w-3 h-3" /> DONE
-                    </span>
+              <div className="space-y-1.5">
+                <div className="p-2 rounded-lg border" style={{ backgroundColor: TOKENS.card, borderColor: TOKENS.border }}>
+                  <div className="flex items-center justify-between text-[11px]" style={{ color: TOKENS.primary }}>
+                    <span>[VISION]</span>
+                    <span>DONE</span>
                   </div>
-                  <div className="text-[11px]" style={{ color: TOKENS.pipeline.text }}>
+                  <div>
                     Quality: {resultPayload?.is_uncertain ? "uncertain" : "passed"} | Grade:{" "}
                     {resultPayload?.grade !== null && resultPayload?.grade !== undefined
                       ? `ICDR ${resultPayload.grade}`
@@ -415,21 +695,12 @@ export function PipelinePanel({
                   </div>
                 </div>
 
-                {/* 2. Guidelines */}
-                <div
-                  className="flex flex-col gap-0.5 border-l-2 pl-2.5 py-1 rounded-r"
-                  style={{
-                    borderColor: TOKENS.pipeline.nodes.guideline,
-                    backgroundColor: TOKENS.pipeline.headerBg,
-                  }}
-                >
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span style={{ color: TOKENS.pipeline.nodes.guideline }}>[GUIDELINES]</span>
-                    <span className="flex items-center gap-1" style={{ color: TOKENS.pipeline.accent }}>
-                      <Check className="w-3 h-3" /> DONE
-                    </span>
+                <div className="p-2 rounded-lg border" style={{ backgroundColor: TOKENS.card, borderColor: TOKENS.border }}>
+                  <div className="flex items-center justify-between text-[11px]" style={{ color: TOKENS.primary }}>
+                    <span>[GUIDELINES]</span>
+                    <span>DONE</span>
                   </div>
-                  <div className="text-[11px] truncate" style={{ color: TOKENS.pipeline.text }}>
+                  <div className="truncate">
                     Sources:{" "}
                     {resultPayload?.guideline_sources && resultPayload.guideline_sources.length > 0
                       ? resultPayload.guideline_sources.join(", ")
@@ -437,22 +708,13 @@ export function PipelinePanel({
                   </div>
                 </div>
 
-                {/* 3. Safety */}
-                <div
-                  className="flex flex-col gap-0.5 border-l-2 pl-2.5 py-1 rounded-r"
-                  style={{
-                    borderColor: TOKENS.pipeline.nodes.safety,
-                    backgroundColor: TOKENS.pipeline.headerBg,
-                  }}
-                >
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span style={{ color: TOKENS.pipeline.nodes.safety }}>[SAFETY]</span>
-                    <span className="flex items-center gap-1" style={{ color: TOKENS.pipeline.accent }}>
-                      <Check className="w-3 h-3" /> DONE
-                    </span>
+                <div className="p-2 rounded-lg border" style={{ backgroundColor: TOKENS.card, borderColor: TOKENS.border }}>
+                  <div className="flex items-center justify-between text-[11px]" style={{ color: TOKENS.primary }}>
+                    <span>[SAFETY]</span>
+                    <span>DONE</span>
                   </div>
-                  <div className="text-[11px]" style={{ color: TOKENS.pipeline.text }}>
-                    {resultPayload?.is_uncertain || resultPayload?.referral === "UNCERTAIN" ? (
+                  <div>
+                    {isUncertain ? (
                       <>Urgency: n/a (clinician review) | Rules: Deterministic</>
                     ) : (
                       <>
@@ -467,51 +729,35 @@ export function PipelinePanel({
                   </div>
                 </div>
 
-                {/* 4. Audit */}
-                <div
-                  className="flex flex-col gap-0.5 border-l-2 pl-2.5 py-1 rounded-r"
-                  style={{
-                    borderColor: TOKENS.pipeline.nodes.audit,
-                    backgroundColor: TOKENS.pipeline.headerBg,
-                  }}
-                >
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span style={{ color: TOKENS.pipeline.nodes.audit }}>[AUDIT_CHAIN]</span>
-                    <span style={{ color: TOKENS.pipeline.accent }}>✓ VERIFIED</span>
+                <div className="p-2 rounded-lg border" style={{ backgroundColor: TOKENS.card, borderColor: TOKENS.border }}>
+                  <div className="flex items-center justify-between text-[11px]" style={{ color: TOKENS.primary }}>
+                    <span>[AUDIT_CHAIN]</span>
+                    <span>✓ VERIFIED</span>
                   </div>
-                  <div className="text-[11px] truncate" style={{ color: TOKENS.pipeline.text }}>
+                  <div className="truncate">
                     Record #01 | SHA-256 Hash: {auditShortHash}... | Chain Intact
                   </div>
                 </div>
 
-                {/* 5. Voice */}
-                <div
-                  className="flex flex-col gap-0.5 border-l-2 pl-2.5 py-1 rounded-r"
-                  style={{
-                    borderColor: TOKENS.pipeline.nodes.voice,
-                    backgroundColor: TOKENS.pipeline.headerBg,
-                  }}
-                >
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span style={{ color: TOKENS.pipeline.nodes.voice }}>[VOICE]</span>
-                    <span className="flex items-center gap-1" style={{ color: TOKENS.pipeline.accent }}>
-                      <Check className="w-3 h-3" /> DONE
-                    </span>
+                <div className="p-2 rounded-lg border" style={{ backgroundColor: TOKENS.card, borderColor: TOKENS.border }}>
+                  <div className="flex items-center justify-between text-[11px]" style={{ color: TOKENS.primary }}>
+                    <span>[VOICE]</span>
+                    <span>DONE</span>
                   </div>
-                  <div className="text-[11px]" style={{ color: TOKENS.pipeline.text }}>
+                  <div>
                     Language:{" "}
                     {resultPayload?.report_requested_lang
                       ? `${resultPayload.report_requested_lang}-IN`
                       : "en-IN"}{" "}
-                    | Provider: Sarvam AI Bulbul:v3
+                    | Provider: {resultPayload?.voice_provider || voiceProviderName || "Browser voice"}
                   </div>
                 </div>
               </div>
             )}
           </div>
-        </div>
+        </details>
       </div>
-    </div>
+    </section>
   );
 }
 

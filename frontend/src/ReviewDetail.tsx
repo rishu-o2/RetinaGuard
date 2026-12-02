@@ -323,20 +323,13 @@ export function ReviewDetail({
       {/* Pipeline View Toggle */}
       {showPipelineInDetail ? (
         <div className="space-y-3">
-          <button
-            type="button"
-            onClick={() => setShowPipelineInDetail(false)}
-            className="text-xs font-medium underline cursor-pointer"
-            style={{ color: TOKENS.primary }}
-          >
-            ← Back to result
-          </button>
           <PipelinePanel
             state="done"
             trace={result?.trace}
             screeningId={screeningId}
             resultPayload={result}
-            className="w-full min-h-[420px]"
+            onBack={() => setShowPipelineInDetail(false)}
+            className="w-full"
           />
         </div>
       ) : (

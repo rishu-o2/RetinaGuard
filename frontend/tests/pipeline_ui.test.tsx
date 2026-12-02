@@ -7,12 +7,19 @@
  */
 import test from "node:test";
 import assert from "node:assert";
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 
 import { PipelinePanel } from "../src/PipelinePanel";
 import { mapUrgency, ResultCard, UncertainCard } from "../src/App";
 import type { AgentTraceItem } from "../src/TracePanel";
+import type { LocaleData } from "../src/i18n";
+
+const hiLocale = JSON.parse(
+  fs.readFileSync(path.resolve(process.cwd(), "../configs/locales/hi.json"), "utf-8")
+) as LocaleData;
 
 // ─── mapUrgency ───────────────────────────────────────────────────────────────
 
@@ -63,14 +70,17 @@ test("PipelinePanel STANDBY: state chip reads STANDBY, telemetry shows idle mess
 
   // Header title
   assert.ok(
-    screen.getByText(/Multi-Agent Pipeline/i),
+    screen.getByText(/How this result was made/i),
     "Panel title must be visible"
   );
 
+  // No LIVE chip anywhere
+  assert.strictEqual(screen.queryByText(/^LIVE$/i), null, "Must not render any LIVE chip");
+
   // Telemetry idle message (unique string)
   assert.ok(
-    screen.getByText(/Awaiting retinal image from the screener/i),
-    "Idle telemetry message must be visible in STANDBY"
+    screen.getAllByText(/Awaiting retinal image from the screener/i).length >= 1,
+    "Idle message must be visible in STANDBY"
   );
 
   // Five node names present
@@ -87,7 +97,7 @@ test("PipelinePanel RUNNING: state chip reads RUNNING, dispatch message visible"
   render(<PipelinePanel state="running" />);
 
   assert.ok(
-    screen.getByText(/RUNNING/i),
+    screen.getByText("RUNNING"),
     "State chip must read RUNNING"
   );
 
@@ -117,7 +127,7 @@ const SAMPLE_TRACE: AgentTraceItem[] = [
   { agent: "voice",     status: "passed", duration_ms: 210, note: "audio ready",      chain_hash: "mno345" },
 ];
 
-test("PipelinePanel DONE: state chip reads DONE, real ms timings visible from trace", () => {
+test("PipelinePanel DONE: state chip reads DONE, real ms timings and total sum visible from trace", () => {
   cleanup();
   render(
     <PipelinePanel state="done" trace={SAMPLE_TRACE} screeningId="scr-test-001" />
@@ -126,26 +136,120 @@ test("PipelinePanel DONE: state chip reads DONE, real ms timings visible from tr
   const doneMatches = screen.getAllByText(/DONE/i);
   assert.ok(doneMatches.length >= 1, "State chip must read DONE");
 
-  // Caption label (unique)
+  // Total time = 412 + 88 + 32 + 15 + 210 = 757 ms
   assert.ok(
-    screen.getByText(/Replayed from the server trace/i),
-    "Must show 'Replayed from the server trace' caption in DONE state"
+    screen.getByText(/Five agents ran in 757 ms\. Replayed from the server record\./i),
+    "Must show exact sum of agent times in summary line"
   );
 
-  // Real timing from trace (412 ms vision) — may appear in node card AND ledger
+  // No LIVE chip anywhere
+  assert.strictEqual(screen.queryByText(/^LIVE$/i), null, "Must not render any LIVE chip");
+
+  // Real timing from trace (412 ms vision) — may appear in node card AND step row
   const msNodes = screen.getAllByText(/412\.0 ms/);
   assert.ok(msNodes.length >= 1, "Vision 412 ms timing must appear in DONE state");
 
   // Telemetry audit hash line (unique)
   assert.ok(
     screen.getByText(/AUDIT_CHAIN/i),
-    "Audit chain hash line must appear in telemetry ledger"
+    "Audit chain hash line must appear in technical details ledger"
   );
 
-  // "✓ VERIFIED" is unique; note text "chain verified" matches /VERIFIED/i too,
-  // so test the exact rendered string of the audit verification badge.
   const verifiedBadges = screen.getAllByText(/✓ VERIFIED/i);
   assert.ok(verifiedBadges.length >= 1, "Audit must show ✓ VERIFIED status in ledger");
+});
+
+test("PipelinePanel DONE: normal result step sentences, fallback stage without WebGL, and Replay button", () => {
+  cleanup();
+  const { container } = render(
+    <PipelinePanel
+      state="done"
+      trace={SAMPLE_TRACE}
+      screeningId="scr-normal-001"
+      voiceProviderName="Sarvam AI"
+      resultPayload={{
+        grade: 2,
+        p_referable: 0.412,
+        urgency: "URGENT",
+        follow_up_interval_months: 1,
+        guideline_sources: ["AIOS 2020", "RSSDI 2022"],
+        audit_record_number: 7,
+        audit_chain_intact: true,
+        voice_provider: "Sarvam AI",
+      }}
+    />
+  );
+
+  // Stage fallback renders without WebGL in JSDOM
+  assert.ok(container.querySelector("[data-testid='pipeline-stage-fallback']"), "Fallback stage must render without WebGL");
+  assert.ok(screen.getByRole("button", { name: /Replay/i }), "Replay button must render");
+  assert.strictEqual(screen.queryByText(/^LIVE$/i), null, "No element named LIVE");
+
+  assert.ok(screen.getByText(/Checked the photo and graded it: grade 2\. Estimated chance of referable disease: 41\.2%\./));
+  assert.ok(screen.getByText(/Wrote the explanation from AIOS 2020, RSSDI 2022\./));
+  assert.ok(screen.getByText(/Applied fixed rules: URGENT, next check in 1 month\./));
+  assert.ok(screen.getByText(/Saved to the tamper-evident log \(record 7, chain intact\)\./));
+  assert.ok(screen.getByText(/Prepared English audio with Sarvam AI\./));
+});
+
+test("PipelinePanel DONE: UNCERTAIN early-exit step sentences", () => {
+  cleanup();
+  const uncertainTrace: AgentTraceItem[] = [
+    { agent: "vision", status: "early_exit", duration_ms: 42.5, note: "Blur" },
+    { agent: "guideline", status: "skipped", duration_ms: 0, note: "Skipped" },
+    { agent: "safety", status: "passed", duration_ms: 2.5, note: "Clinician review" },
+    { agent: "audit", status: "passed", duration_ms: 10.0, note: "Chain intact" },
+    { agent: "voice", status: "passed", duration_ms: 15.0, note: "Browser voice" },
+  ];
+  render(
+    <PipelinePanel
+      state="done"
+      trace={uncertainTrace}
+      screeningId="scr-unc-001"
+      resultPayload={{
+        is_uncertain: true,
+        referral: "UNCERTAIN",
+        rejection_reason: "image is too blurry",
+        audit_record_number: 3,
+        audit_chain_intact: true,
+        voice_provider: "Browser voice",
+      }}
+    />
+  );
+
+  assert.ok(screen.getByText(/Five agents ran in 70 ms\. Replayed from the server record\./i));
+  assert.ok(screen.getByText(/The photo could not be used: image is too blurry\./));
+  assert.ok(screen.getByText(/Sent for clinician review\./));
+});
+
+test("PipelinePanel DONE: Hindi result step sentences", () => {
+  cleanup();
+  render(
+    <PipelinePanel
+      state="done"
+      trace={SAMPLE_TRACE}
+      screeningId="scr-hi-001"
+      locale={hiLocale}
+      language="hi"
+      resultPayload={{
+        grade: 3,
+        p_referable: 0.89,
+        urgency: "URGENT",
+        follow_up_interval_months: 1,
+        audit_record_number: 12,
+        audit_chain_intact: true,
+        report_requested_lang: "hi",
+        voice_provider: "gTTS",
+      }}
+    />
+  );
+
+  assert.ok(screen.getByText(/यह परिणाम कैसे बना/));
+  assert.ok(screen.getByText(/पाँच एजेंट 757 ms में चले। सर्वर रिकॉर्ड से पुनः चलाया गया।/));
+  assert.ok(screen.getByText(/फोटो की जाँच की और ग्रेड दिया: ग्रेड 3। रेफरल योग्य बीमारी की अनुमानित संभावना: 89\.0%।/));
+  assert.ok(screen.getByText(/निश्चित नियम लागू किए: ज़रूरी, अगली जाँच 1 महीने में।/));
+  assert.ok(screen.getByText(/छेड़छाड़-रोधी लॉग में सहेजा गया \(रिकॉर्ड 12, श्रृंखला सुरक्षित\)।/));
+  assert.ok(screen.getByText(/gTTS के साथ हिन्दी ऑडियो तैयार किया।/));
 });
 
 test("PipelinePanel DONE: telemetry ledger lists all 5 agent names from trace", () => {

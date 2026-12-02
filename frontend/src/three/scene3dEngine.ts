@@ -146,11 +146,11 @@ function createProceduralRetinaTexture(): CanvasTexture {
 }
 
 const PIPELINE_NODE_DEFS = [
-  { id: "vision", key: "vision", label: "Vision", pos: new Vector3(-2.6, 0.45, 0.3), color: TOKENS.pipeline.nodes.vision },
-  { id: "guideline", key: "guideline", label: "Guidelines", pos: new Vector3(-1.3, -0.55, -0.35), color: TOKENS.pipeline.nodes.guideline },
-  { id: "safety", key: "safety", label: "Safety", pos: new Vector3(0.0, 0.55, 0.4), color: TOKENS.pipeline.nodes.safety },
-  { id: "audit", key: "audit", label: "Audit", pos: new Vector3(1.3, -0.5, -0.25), color: TOKENS.pipeline.nodes.audit },
-  { id: "voice", key: "voice", label: "Voice", pos: new Vector3(2.6, 0.35, 0.2), color: TOKENS.pipeline.nodes.voice },
+  { id: "vision", key: "vision", label: "Vision", pos: new Vector3(-2.8, 0.22, 0), color: TOKENS.pipeline.nodes.vision },
+  { id: "guideline", key: "guideline", label: "Guidelines", pos: new Vector3(-1.4, 0.22, 0), color: TOKENS.pipeline.nodes.guideline },
+  { id: "safety", key: "safety", label: "Safety", pos: new Vector3(0.0, 0.22, 0), color: TOKENS.pipeline.nodes.safety },
+  { id: "audit", key: "audit", label: "Audit", pos: new Vector3(1.4, 0.22, 0), color: TOKENS.pipeline.nodes.audit },
+  { id: "voice", key: "voice", label: "Voice", pos: new Vector3(2.8, 0.22, 0), color: TOKENS.pipeline.nodes.voice },
 ];
 
 export class SharedScene3DEngine {
@@ -191,10 +191,27 @@ export class SharedScene3DEngine {
   private pipeScene: Scene;
   private pipeCamera: PerspectiveCamera;
   private pipeControls: OrbitControls | null = null;
-  private pipeNodeMeshes: Array<{ id: string; key: string; label: string; mesh: Mesh; mat: MeshStandardMaterial; baseColor: string }> = [];
+  private pipeNodeMeshes: Array<{
+    id: string;
+    key: string;
+    label: string;
+    mesh: Mesh;
+    ring: Mesh;
+    mat: MeshPhysicalMaterial;
+    ringMat: MeshBasicMaterial;
+    baseColor: string;
+  }> = [];
   private pipeEdges: Array<{ from: Vector3; to: Vector3; line: Line; mat: LineBasicMaterial }> = [];
+  private pipeEarlyExitLine: Line | null = null;
   private pipePulseMesh: Mesh;
   private pipePulseMat: MeshBasicMaterial;
+  private pipeReplayStart = 0;
+
+  // Container sizing via ResizeObserver
+  private containerEl: HTMLElement | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private viewportWidth = 0;
+  private viewportHeight = 0;
 
   // Active slot + callbacks
   private activeSlot: SlotState | null = null;
@@ -218,8 +235,13 @@ export class SharedScene3DEngine {
       alpha: true,
       powerPreference: "high-performance",
     });
+    this.containerEl = canvas.parentElement;
+    const initW = this.containerEl?.clientWidth || window.innerWidth;
+    const initH = this.containerEl?.clientHeight || window.innerHeight;
+    this.viewportWidth = initW;
+    this.viewportHeight = initH;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.renderer.setSize(initW, initH, true);
     this.renderer.setScissorTest(true);
 
     // 1. Ambient Scene (soft translucent teal spheres behind opaque cards)
@@ -347,35 +369,56 @@ export class SharedScene3DEngine {
     this.orbHaloMesh.rotation.x = Math.PI / 2.6;
     this.orbScene.add(this.orbHaloMesh);
 
-    // 4. Pipeline 3D Scene (dark navy with 5 glowing nodes + connecting lines + pulse)
+    // 4. Pipeline 3D Scene (light transparent stage with 5 white glass orbs + teal outline + lines + pulse)
     this.pipeScene = new Scene();
-    this.pipeScene.background = new Color(TOKENS.pipeline.bg);
-    this.pipeCamera = new PerspectiveCamera(42, 16 / 9, 0.1, 50);
-    this.pipeCamera.position.set(0, 1.1, 6.2);
+    this.pipeScene.background = null;
+    this.pipeCamera = new PerspectiveCamera(38, 16 / 9, 0.1, 50);
+    this.pipeCamera.position.set(0, 0.0, 5.8);
 
-    this.pipeScene.add(new AmbientLight(0xffffff, 0.75));
-    const pipeLight = new DirectionalLight(0xffffff, 1.2);
-    pipeLight.position.set(3, 5, 4);
+    this.pipeScene.add(new AmbientLight(0xffffff, 1.1));
+    const pipeLight = new DirectionalLight(0xffffff, 1.0);
+    pipeLight.position.set(2, 4, 5);
     this.pipeScene.add(pipeLight);
 
     const nodeGeo = new SphereGeometry(0.28, 28, 28);
-    this.geometries.push(nodeGeo);
+    const pipeRingGeo = new TorusGeometry(0.31, 0.024, 12, 36);
+    this.geometries.push(nodeGeo, pipeRingGeo);
 
     for (const nd of PIPELINE_NODE_DEFS) {
-      const mat = new MeshStandardMaterial({
-        color: new Color(nd.color),
-        emissive: new Color(nd.color),
-        emissiveIntensity: 0.55,
-        roughness: 0.25,
-        metalness: 0.2,
+      const mat = new MeshPhysicalMaterial({
+        color: new Color(TOKENS.pipeline.nodeBg),
+        roughness: 0.12,
+        metalness: 0.05,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.1,
         transparent: true,
-        opacity: 1,
+        opacity: 0.94,
       });
-      this.materials.push(mat);
+      const ringMat = new MeshBasicMaterial({
+        color: new Color(TOKENS.pipeline.nodeRing),
+        transparent: true,
+        opacity: 0.95,
+      });
+      this.materials.push(mat, ringMat);
+
       const mesh = new Mesh(nodeGeo, mat);
       mesh.position.copy(nd.pos);
       this.pipeScene.add(mesh);
-      this.pipeNodeMeshes.push({ id: nd.id, key: nd.key, label: nd.label, mesh, mat, baseColor: nd.color });
+
+      const ring = new Mesh(pipeRingGeo, ringMat);
+      ring.position.copy(nd.pos);
+      this.pipeScene.add(ring);
+
+      this.pipeNodeMeshes.push({
+        id: nd.id,
+        key: nd.key,
+        label: nd.label,
+        mesh,
+        ring,
+        mat,
+        ringMat,
+        baseColor: nd.color,
+      });
     }
 
     for (let i = 0; i < PIPELINE_NODE_DEFS.length - 1; i++) {
@@ -387,7 +430,7 @@ export class SharedScene3DEngine {
       const mat = new LineBasicMaterial({
         color: new Color(TOKENS.pipeline.accent),
         transparent: true,
-        opacity: 0.6,
+        opacity: 0.55,
       });
       this.materials.push(mat);
       const line = new Line(lineGeo, mat);
@@ -395,7 +438,30 @@ export class SharedScene3DEngine {
       this.pipeEdges.push({ from, to, line, mat });
     }
 
-    const pulseGeo = new SphereGeometry(0.085, 16, 16);
+    // Early exit amber arc from Vision (0) to Safety (2)
+    const earlyGeo = new BufferGeometry();
+    const vPos = PIPELINE_NODE_DEFS[0].pos;
+    const sPos = PIPELINE_NODE_DEFS[2].pos;
+    const earlyPts: number[] = [];
+    for (let s = 0; s <= 16; s++) {
+      const u = s / 16;
+      const x = MathUtils.lerp(vPos.x, sPos.x, u);
+      const y = vPos.y + Math.sin(u * Math.PI) * 0.58;
+      earlyPts.push(x, y, 0.05);
+    }
+    earlyGeo.setAttribute("position", new Float32BufferAttribute(earlyPts, 3));
+    this.geometries.push(earlyGeo);
+    const earlyMat = new LineBasicMaterial({
+      color: new Color(TOKENS.pipeline.earlyExit),
+      transparent: true,
+      opacity: 0.9,
+    });
+    this.materials.push(earlyMat);
+    this.pipeEarlyExitLine = new Line(earlyGeo, earlyMat);
+    this.pipeEarlyExitLine.visible = false;
+    this.pipeScene.add(this.pipeEarlyExitLine);
+
+    const pulseGeo = new SphereGeometry(0.075, 16, 16);
     this.geometries.push(pulseGeo);
     this.pipePulseMat = new MeshBasicMaterial({ color: new Color(TOKENS.pipeline.accent) });
     this.materials.push(this.pipePulseMat);
@@ -407,7 +473,11 @@ export class SharedScene3DEngine {
       this.attachOrbitTarget(orbitTargetEl);
     }
 
-    // Event listeners
+    // ResizeObserver on container so canvas always matches exact clientWidth x clientHeight
+    if (typeof ResizeObserver !== "undefined" && this.containerEl) {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.containerEl);
+    }
     window.addEventListener("resize", this.handleResize);
     window.addEventListener("pointermove", this.handlePointerMove, { passive: true });
     window.addEventListener("deviceorientation", this.handleDeviceOrientation, { passive: true });
@@ -442,14 +512,28 @@ export class SharedScene3DEngine {
       this.orbMaterial.color.set(u.orb);
       this.orbMaterial.emissive.set(u.orbEmissive);
     }
+    if (slot && slot.kind === "pipeline-graph") {
+      this.pipeReplayStart = (performance.now() - this.startTime) / 1000;
+    }
+  }
+
+  public replayPipeline() {
+    this.pipeReplayStart = (performance.now() - this.startTime) / 1000;
+    this.pipeCamera.position.set(0, 0.0, 5.8);
+    this.pipeControls?.reset();
   }
 
   private handleResize = () => {
     if (this.disposed) return;
-    this.isMobile = window.innerWidth < 768;
+    const w = this.containerEl?.clientWidth || window.innerWidth;
+    const h = this.containerEl?.clientHeight || window.innerHeight;
+    if (w <= 0 || h <= 0) return;
+    this.viewportWidth = w;
+    this.viewportHeight = h;
+    this.isMobile = w < 768;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
-    this.ambientCamera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    this.renderer.setSize(w, h, true);
+    this.ambientCamera.aspect = w / Math.max(1, h);
     this.ambientCamera.updateProjectionMatrix();
   };
 
@@ -494,8 +578,8 @@ export class SharedScene3DEngine {
   }
 
   private renderFrame(elapsed: number) {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = this.viewportWidth || this.containerEl?.clientWidth || window.innerWidth;
+    const h = this.viewportHeight || this.containerEl?.clientHeight || window.innerHeight;
     if (w <= 0 || h <= 0) return;
 
     // 1. Render full-viewport ambient background spheres (unless pipeline view is fullscreen)
@@ -565,41 +649,47 @@ export class SharedScene3DEngine {
       }
       const hasEarlyExit = slot.trace?.some((t) => t.status === "early_exit") || slot.isUncertain || false;
 
-      // Update node glow/dim states from real trace
-      const activeIndices: number[] = [];
+      // Update white glass orb + teal outline ring states from real trace
       this.pipeNodeMeshes.forEach((n, idx) => {
         const tr = traceMap[n.id] || traceMap[n.key];
         const isSkipped = tr?.status === "skipped" || (hasEarlyExit && n.id === "guideline");
         const isEarly = tr?.status === "early_exit";
 
+        n.ring.lookAt(this.pipeCamera.position);
+
         if (isSkipped) {
-          n.mat.color.set(TOKENS.pipeline.skipped);
-          n.mat.emissive.set(TOKENS.pipeline.skipped);
-          n.mat.emissiveIntensity = 0.15;
-          n.mat.opacity = 0.42;
-          n.mesh.scale.setScalar(0.82);
+          n.mat.opacity = 0.45;
+          n.ringMat.color.set(TOKENS.pipeline.skipped);
+          n.ringMat.opacity = 0.45;
+          n.mesh.scale.setScalar(0.84);
+          n.ring.scale.setScalar(0.84);
         } else if (isEarly) {
-          n.mat.color.set(TOKENS.pipeline.earlyExit);
-          n.mat.emissive.set(TOKENS.pipeline.earlyExit);
-          n.mat.emissiveIntensity = 0.85 + Math.sin(elapsed * 3) * 0.15;
-          n.mat.opacity = 1.0;
-          n.mesh.scale.setScalar(1.08);
-          activeIndices.push(idx);
+          n.mat.opacity = 0.96;
+          n.ringMat.color.set(TOKENS.pipeline.earlyExit);
+          n.ringMat.opacity = 0.95;
+          const pulseScale = 1.04 + Math.sin(elapsed * 3) * 0.03;
+          n.mesh.scale.setScalar(pulseScale);
+          n.ring.scale.setScalar(pulseScale);
         } else {
-          n.mat.color.set(n.baseColor);
-          n.mat.emissive.set(n.baseColor);
-          n.mat.emissiveIntensity = 0.65 + Math.sin(elapsed * 2 + idx) * 0.15;
-          n.mat.opacity = 1.0;
-          n.mesh.scale.setScalar(1.0);
-          activeIndices.push(idx);
+          n.mat.opacity = 0.95;
+          n.ringMat.color.set(TOKENS.pipeline.nodeRing);
+          n.ringMat.opacity = 0.92;
+          const idleScale = 1.0 + Math.sin(elapsed * 1.8 + idx * 0.6) * 0.02;
+          n.mesh.scale.setScalar(idleScale);
+          n.ring.scale.setScalar(idleScale);
         }
       });
 
-      // Animate pulse along active edges in order
+      if (this.pipeEarlyExitLine) {
+        this.pipeEarlyExitLine.visible = hasEarlyExit;
+      }
+
+      // Animate light pulse along active edges on replay
       if (this.pipeEdges.length > 0 && slot.pipelineState !== "standby") {
         this.pipePulseMesh.visible = true;
         const totalCycle = this.pipeEdges.length;
-        const t = (elapsed * 0.85) % totalCycle;
+        const replayElapsed = Math.max(0, elapsed - this.pipeReplayStart);
+        const t = (replayElapsed * 1.15) % totalCycle;
         const edgeIdx = Math.floor(t);
         const frac = t - edgeIdx;
         const edge = this.pipeEdges[edgeIdx];
@@ -609,7 +699,7 @@ export class SharedScene3DEngine {
         this.pipePulseMesh.visible = false;
       }
 
-      this.renderer.setClearColor(new Color(TOKENS.pipeline.bg), 1);
+      this.renderer.setClearColor(new Color(TOKENS.pipeline.stage), 1);
       this.renderer.clear(true, true, false);
       this.renderer.render(this.pipeScene, this.pipeCamera);
 
@@ -637,6 +727,10 @@ export class SharedScene3DEngine {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
+    }
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
     }
     window.removeEventListener("resize", this.handleResize);
     window.removeEventListener("pointermove", this.handlePointerMove);

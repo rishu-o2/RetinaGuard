@@ -1161,7 +1161,7 @@ function AppShell() {
         if (audioPlayerRef.current.ended) {
           audioPlayerRef.current.currentTime = 0;
         }
-        await audioPlayerRef.current.play().catch(() => {});
+        await audioPlayerRef.current.play().catch(() => { });
       }
       return;
     }
@@ -1372,9 +1372,8 @@ function AppShell() {
                     }}
                   >
                     <span
-                      className={`inline-block h-4 w-4 transform rounded-full transition ${
-                        effectsEnabled ? "translate-x-6" : "translate-x-1"
-                      }`}
+                      className={`inline-block h-4 w-4 transform rounded-full transition ${effectsEnabled ? "translate-x-6" : "translate-x-1"
+                        }`}
                       style={{ backgroundColor: TOKENS.card }}
                     />
                   </button>
@@ -1432,23 +1431,21 @@ function AppShell() {
           />
         </main>
       ) : viewingPipeline && currentResult ? (
-        /* PIPELINE VIEW (Full-width 3D dark-navy graph + DOM ledger) */
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-5xl mx-auto w-full space-y-3">
-          <button
-            type="button"
-            onClick={() => { window.location.hash = ""; }}
-            className="text-sm font-medium underline cursor-pointer"
-            style={{ color: TOKENS.primary }}
-          >
-            ← Back to result
-          </button>
-          <PipelinePanel
-            state={pipelineState}
-            trace={currentResult?.trace}
-            screeningId={currentResult?.screening_id}
-            resultPayload={currentResult}
-            className="w-full min-h-[480px]"
-          />
+        /* PIPELINE VIEW (Centred light-teal 3D graph + accessible steps inside one card) */
+        <main className="flex-1 overflow-y-auto">
+          <div className="w-full max-w-[720px] mx-auto px-4 sm:px-6 py-6">
+            <PipelinePanel
+              state={pipelineState}
+              trace={currentResult?.trace}
+              screeningId={currentResult?.screening_id}
+              resultPayload={currentResult}
+              locale={locale}
+              language={language}
+              voiceProviderName={voiceProviderName}
+              onBack={() => { window.location.hash = ""; }}
+              className="w-full"
+            />
+          </div>
         </main>
       ) : (
         /* DEFAULT CENTRED 3D-STYLED SCREENER VIEW */

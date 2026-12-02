@@ -158,5 +158,34 @@
       "Keep attending regular eye checks."
     ],
     "footer": "General advice. This tool supports a clinician and is not a diagnosis."
+  },
+  "pipeline": {
+    "title": "How this result was made",
+    "back_to_result": "Back to result",
+    "replay": "Replay",
+    "summary_done": "Five agents ran in {total} ms. Replayed from the server record.",
+    "summary_running": "Running five-agent clinical pipeline…",
+    "summary_standby": "Awaiting retinal image from the screener.",
+    "technical_details": "Technical details",
+    "chain_intact": "intact",
+    "chain_broken": "broken",
+    "standard_templates": "standard templates",
+    "default_rejection_reason": "the image quality check did not pass",
+    "nodes": {
+      "vision": "Vision",
+      "guideline": "Guidelines",
+      "safety": "Safety",
+      "audit": "Audit",
+      "voice": "Voice"
+    },
+    "steps": {
+      "vision": "Checked the photo and graded it: grade {g}. Estimated chance of referable disease: {p}%.",
+      "vision_rejected": "The photo could not be used: {reason}.",
+      "guideline": "Wrote the explanation from {source}.",
+      "safety": "Applied fixed rules: {urgency}, next check in {interval}.",
+      "safety_uncertain": "Sent for clinician review.",
+      "audit": "Saved to the tamper-evident log (record {n}, chain {status}).",
+      "voice": "Prepared {language} audio with {provider}."
+    }
   }
 }
