@@ -30,9 +30,10 @@ async def synthesize_voice(request: VoiceRequest) -> Response:
     try:
         audio_bytes = await provider.synthesize(text=request.text, language=request.language)
         provider_name = getattr(provider, "last_provider_name", "Server audio")
+        media_type = "audio/mpeg" if provider_name == "Edge-TTS" else "audio/wav"
         return Response(
             content=audio_bytes,
-            media_type="audio/wav",
+            media_type=media_type,
             headers={"Cache-Control": "no-cache", "X-Voice-Provider": provider_name},
         )
     except NotImplementedError:

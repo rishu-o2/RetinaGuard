@@ -88,6 +88,8 @@
       "take_photo": "फोटो खींचें",
       "choose_from_gallery": "गैलरी से चुनें",
       "play_audio": "ऑडियो सुनें",
+      "pause_audio": "ऑडियो रोकें",
+      "resume_audio": "ऑडियो जारी रखें",
       "screen_another_photo": "दूसरी फोटो जाँचें",
       "how_this_result_was_made": "यह परिणाम कैसे बना",
       "back_to_result": "← परिणाम पर वापस जाएँ",

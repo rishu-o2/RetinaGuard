@@ -357,236 +357,6 @@ test("DOM Test 7: App renders distinct service unavailable card on HTTP 503", as
   }
 });
 
-test("DOM Test 9: Play audio uses single <audio> element, avoids duplicate new Audio(), and toggles pause/play", async () => {
-  cleanup();
-  const store: Record<string, string> = {
-    retinaguard_token: "valid-token",
-    retinaguard_role: "screener",
-    retinaguard_email: "screener@example.org",
-  };
-  (globalThis as any).localStorage = {
-    getItem: (k: string) => store[k] ?? null,
-    setItem: (k: string, v: string) => { store[k] = String(v); },
-    removeItem: (k: string) => { delete store[k]; },
-  };
-
-  let voiceFetchCount = 0;
-  let newAudioConstructedCount = 0;
-  const OrigAudio = (globalThis as any).Audio;
-  (globalThis as any).Audio = class MockDetachedAudio {
-    constructor() {
-      newAudioConstructedCount += 1;
-    }
-  };
-  (globalThis as any).URL.createObjectURL = () => "blob:mock-audio-1";
-  (globalThis as any).URL.revokeObjectURL = () => {};
-
-  const OrigImage = (globalThis as any).Image;
-  (globalThis as any).Image = class MockImage {
-    onload: (() => void) | null = null;
-    onerror: (() => void) | null = null;
-    set src(_v: string) {
-      setTimeout(() => this.onerror?.(), 0);
-    }
-  };
-
-  (globalThis as any).fetch = async (url: string) => {
-    const u = String(url);
-    if (u.includes("/auth/config")) {
-      return { ok: true, json: async () => ({ allow_anonymous: false, allowed_locales: [{ code: "en", name: "English" }] }) };
-    }
-    if (u.includes("/config/locale/")) {
-      return { ok: false, status: 404, json: async () => ({}) };
-    }
-    if (u.includes("/screen")) {
-      return {
-        ok: true,
-        json: async () => ({
-          screening_id: "scr-audio-test",
-          grade: 0,
-          grade_label: "No DR",
-          confidence: 0.95,
-          referral: "NON_REFERABLE",
-          urgency: "ROUTINE",
-          follow_up_interval_months: 12,
-          is_uncertain: false,
-          voice_text: "No diabetic retinopathy detected.",
-        }),
-      };
-    }
-    if (u.includes("/voice")) {
-      voiceFetchCount += 1;
-      return {
-        ok: true,
-        headers: { get: () => "gTTS" },
-        blob: async () => new Blob(["mock-mp3"], { type: "audio/mpeg" }),
-      };
-    }
-    return { ok: true, json: async () => ({}) };
-  };
-
-  const { container } = render(<App />);
-
-  try {
-    const fileInput = await waitFor(() => {
-      const el = container.querySelector("input[type='file']") as HTMLInputElement | null;
-      if (!el) throw new Error("file input not yet rendered");
-      return el;
-    });
-    fireEvent.change(fileInput, {
-      target: { files: [new File([new Uint8Array([137, 80, 78, 71])], "fundus.png", { type: "image/png" })] },
-    });
-
-    const playBtn = await waitFor(() => screen.getByRole("button", { name: /Play audio/i }));
-    fireEvent.click(playBtn);
-
-    const audioEl = await waitFor(() => {
-      const el = container.querySelector("audio") as HTMLAudioElement | null;
-      if (!el) throw new Error("<audio> not yet rendered");
-      return el;
-    });
-
-    assert.strictEqual(voiceFetchCount, 1, "Must fetch /voice once");
-    assert.strictEqual(newAudioConstructedCount, 0, "Must NOT spawn a detached new Audio() alongside <audio>");
-
-    // Simulate playing state on the single <audio> element
-    let pausedState = false;
-    let pauseCalls = 0;
-    let playCalls = 0;
-    Object.defineProperty(audioEl, "paused", { get: () => pausedState, configurable: true });
-    audioEl.pause = () => { pausedState = true; pauseCalls += 1; };
-    audioEl.play = async () => { pausedState = false; playCalls += 1; };
-
-    // Clicking Play audio while playing must pause the single element instead of re-fetching/echoing
-    fireEvent.click(playBtn);
-    assert.strictEqual(pauseCalls, 1, "Clicking Play audio while playing must pause");
-    assert.strictEqual(voiceFetchCount, 1, "Must not re-fetch /voice on toggle");
-
-    // Clicking again while paused must resume the same element
-    fireEvent.click(playBtn);
-    assert.strictEqual(playCalls, 1, "Clicking Play audio while paused must resume");
-    assert.strictEqual(voiceFetchCount, 1, "Must still not re-fetch /voice");
-  } finally {
-    (globalThis as any).Audio = OrigAudio;
-    (globalThis as any).Image = OrigImage;
-  }
-});
-
-test("DOM Test 9: Play audio uses single <audio> element, avoids duplicate new Audio(), and toggles pause/play", async () => {
-  cleanup();
-  const store: Record<string, string> = {
-    retinaguard_token: "valid-token",
-    retinaguard_role: "screener",
-    retinaguard_email: "screener@example.org",
-  };
-  (globalThis as any).localStorage = {
-    getItem: (k: string) => store[k] ?? null,
-    setItem: (k: string, v: string) => { store[k] = String(v); },
-    removeItem: (k: string) => { delete store[k]; },
-  };
-
-  let voiceFetchCount = 0;
-  let newAudioConstructedCount = 0;
-  const OrigAudio = (globalThis as any).Audio;
-  (globalThis as any).Audio = class MockDetachedAudio {
-    constructor() {
-      newAudioConstructedCount += 1;
-    }
-  };
-  (globalThis as any).URL.createObjectURL = () => "blob:mock-audio-1";
-  (globalThis as any).URL.revokeObjectURL = () => {};
-
-  const OrigImage = (globalThis as any).Image;
-  (globalThis as any).Image = class MockImage {
-    onload: (() => void) | null = null;
-    onerror: (() => void) | null = null;
-    set src(_v: string) {
-      setTimeout(() => this.onerror?.(), 0);
-    }
-  };
-
-  (globalThis as any).fetch = async (url: string) => {
-    const u = String(url);
-    if (u.includes("/auth/config")) {
-      return { ok: true, json: async () => ({ allow_anonymous: false, allowed_locales: [{ code: "en", name: "English" }] }) };
-    }
-    if (u.includes("/config/locale/")) {
-      return { ok: false, status: 404, json: async () => ({}) };
-    }
-    if (u.includes("/screen")) {
-      return {
-        ok: true,
-        json: async () => ({
-          screening_id: "scr-audio-test",
-          grade: 0,
-          grade_label: "No DR",
-          confidence: 0.95,
-          referral: "NON_REFERABLE",
-          urgency: "ROUTINE",
-          follow_up_interval_months: 12,
-          is_uncertain: false,
-          voice_text: "No diabetic retinopathy detected.",
-        }),
-      };
-    }
-    if (u.includes("/voice")) {
-      voiceFetchCount += 1;
-      return {
-        ok: true,
-        headers: { get: () => "gTTS" },
-        blob: async () => new Blob(["mock-mp3"], { type: "audio/mpeg" }),
-      };
-    }
-    return { ok: true, json: async () => ({}) };
-  };
-
-  const { container } = render(<App />);
-
-  try {
-    const fileInput = await waitFor(() => {
-      const el = container.querySelector("input[type='file']") as HTMLInputElement | null;
-      if (!el) throw new Error("file input not yet rendered");
-      return el;
-    });
-    fireEvent.change(fileInput, {
-      target: { files: [new File([new Uint8Array([137, 80, 78, 71])], "fundus.png", { type: "image/png" })] },
-    });
-
-    const playBtn = await waitFor(() => screen.getByRole("button", { name: /Play audio/i }));
-    fireEvent.click(playBtn);
-
-    const audioEl = await waitFor(() => {
-      const el = container.querySelector("audio") as HTMLAudioElement | null;
-      if (!el) throw new Error("<audio> not yet rendered");
-      return el;
-    });
-
-    assert.strictEqual(voiceFetchCount, 1, "Must fetch /voice once");
-    assert.strictEqual(newAudioConstructedCount, 0, "Must NOT spawn a detached new Audio() alongside <audio>");
-
-    // Simulate playing state on the single <audio> element
-    let pausedState = false;
-    let pauseCalls = 0;
-    let playCalls = 0;
-    Object.defineProperty(audioEl, "paused", { get: () => pausedState, configurable: true });
-    audioEl.pause = () => { pausedState = true; pauseCalls += 1; };
-    audioEl.play = async () => { pausedState = false; playCalls += 1; };
-
-    // Clicking Play audio while playing must pause the single element instead of re-fetching/echoing
-    fireEvent.click(playBtn);
-    assert.strictEqual(pauseCalls, 1, "Clicking Play audio while playing must pause");
-    assert.strictEqual(voiceFetchCount, 1, "Must not re-fetch /voice on toggle");
-
-    // Clicking again while paused must resume the same element
-    fireEvent.click(playBtn);
-    assert.strictEqual(playCalls, 1, "Clicking Play audio while paused must resume");
-    assert.strictEqual(voiceFetchCount, 1, "Must still not re-fetch /voice");
-  } finally {
-    (globalThis as any).Audio = OrigAudio;
-    (globalThis as any).Image = OrigImage;
-  }
-});
-
 test("DOM Test 8: App clears expired session and redirects to LoginPage on HTTP 401", async () => {
   cleanup();
   const store: Record<string, string> = {
@@ -754,6 +524,169 @@ test("DOM Test 9: Play audio uses single <audio> element, avoids duplicate new A
     assert.strictEqual(voiceFetchCount, 1, "Must still not re-fetch /voice");
   } finally {
     (globalThis as any).Audio = OrigAudio;
+    (globalThis as any).Image = OrigImage;
+  }
+});
+
+test("DOM Test 10: Hindi browser speech fallback speaks hi-IN voice and supports Pause/Resume", async () => {
+  cleanup();
+  const store: Record<string, string> = {
+    retinaguard_token: "valid-token",
+    retinaguard_role: "screener",
+    retinaguard_email: "screener@example.org",
+  };
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => store[k] ?? null,
+    setItem: (k: string, v: string) => { store[k] = String(v); },
+    removeItem: (k: string) => { delete store[k]; },
+  };
+
+  let spokenUtterance: any = null;
+  let pauseCalls = 0;
+  let resumeCalls = 0;
+  let speakingState = false;
+  let pausedState = false;
+
+  const origSpeech = (globalThis as any).speechSynthesis;
+  const origUtterance = (globalThis as any).SpeechSynthesisUtterance;
+  (globalThis as any).SpeechSynthesisUtterance = class MockUtterance {
+    text: string;
+    lang = "";
+    voice: any = null;
+    onstart: (() => void) | null = null;
+    onpause: (() => void) | null = null;
+    onresume: (() => void) | null = null;
+    onend: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(text: string) {
+      this.text = text;
+    }
+  };
+  (globalThis as any).speechSynthesis = {
+    get speaking() { return speakingState; },
+    get paused() { return pausedState; },
+    pending: false,
+    getVoices: () => [
+      { lang: "en-US", name: "English US" },
+      { lang: "hi-IN", name: "Google हिन्दी" },
+    ],
+    cancel: () => { speakingState = false; pausedState = false; },
+    speak: (u: any) => {
+      spokenUtterance = u;
+      speakingState = true;
+      pausedState = false;
+      u.onstart?.();
+    },
+    pause: () => {
+      pauseCalls += 1;
+      pausedState = true;
+      spokenUtterance?.onpause?.();
+    },
+    resume: () => {
+      resumeCalls += 1;
+      pausedState = false;
+      spokenUtterance?.onresume?.();
+    },
+  };
+  if (typeof window !== "undefined") {
+    Object.defineProperty(window, "speechSynthesis", { value: (globalThis as any).speechSynthesis, configurable: true });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", { value: (globalThis as any).SpeechSynthesisUtterance, configurable: true });
+  }
+
+  const OrigImage = (globalThis as any).Image;
+  (globalThis as any).Image = class MockImage {
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    set src(_v: string) { setTimeout(() => this.onerror?.(), 0); }
+  };
+  (globalThis as any).URL.createObjectURL = () => "blob:mock-fundus";
+
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const hiJson = fs.readFileSync(path.resolve(process.cwd(), "../configs/locales/hi.json"), "utf-8");
+
+  (globalThis as any).fetch = async (url: string) => {
+    const u = String(url);
+    if (u.includes("/auth/config")) {
+      return {
+        ok: true,
+        json: async () => ({
+          allow_anonymous: false,
+          allowed_locales: [
+            { code: "en", name: "English" },
+            { code: "hi", name: "Hindi (हिन्दी)" },
+          ],
+        }),
+      };
+    }
+    if (u.includes("/config/locale/hi")) {
+      return new Response(hiJson, { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (u.includes("/config/locale/en")) {
+      return { ok: false, status: 404, json: async () => ({}) };
+    }
+    if (u.includes("/screen")) {
+      return {
+        ok: true,
+        json: async () => ({
+          screening_id: "scr-hi-audio",
+          grade: 0,
+          confidence: 0.96,
+          referral: "NON_REFERABLE",
+          urgency: "ROUTINE",
+          follow_up_interval_months: 12,
+          is_uncertain: false,
+          report_requested_lang: "hi",
+          voice_text: "इस फोटो में डायबिटिक रेटिनोपैथी के कोई लक्षण नहीं दिखे।",
+        }),
+      };
+    }
+    if (u.includes("/voice")) {
+      return {
+        ok: false,
+        status: 503,
+        headers: { get: () => "application/json" },
+        json: async () => ({ fallback: "browser_speech" }),
+      };
+    }
+    return { ok: true, json: async () => ({}) };
+  };
+
+  const { container } = render(<App />);
+
+  try {
+    const hindiPill = await waitFor(() => screen.getByRole("button", { name: "हिन्दी" }));
+    fireEvent.click(hindiPill);
+
+    const playLabel = await waitFor(() => screen.getByText(/मैं स्वचालित रेटिनल स्क्रीनिंग/));
+    assert.ok(playLabel);
+
+    const fileInput = container.querySelector("input[type='file']") as HTMLInputElement;
+    fireEvent.change(fileInput, {
+      target: { files: [new File([new Uint8Array([137, 80, 78, 71])], "fundus.png", { type: "image/png" })] },
+    });
+
+    const playBtn = await waitFor(() => screen.getByRole("button", { name: /ऑडियो सुनें/ }));
+    fireEvent.click(playBtn);
+
+    await waitFor(() => {
+      assert.ok(spokenUtterance, "Must call speechSynthesis.speak for Hindi fallback");
+    });
+    assert.strictEqual(spokenUtterance.lang, "hi-IN");
+    assert.strictEqual(spokenUtterance.voice?.lang, "hi-IN");
+
+    // Button must now show Pause ("ऑडियो रोकें")
+    const pauseBtn = await waitFor(() => screen.getByRole("button", { name: /ऑडियो रोकें/ }));
+    fireEvent.click(pauseBtn);
+    assert.strictEqual(pauseCalls, 1, "Clicking Pause must call speechSynthesis.pause()");
+
+    // Button must now show Resume ("ऑडियो जारी रखें")
+    const resumeBtn = await waitFor(() => screen.getByRole("button", { name: /ऑडियो जारी रखें/ }));
+    fireEvent.click(resumeBtn);
+    assert.strictEqual(resumeCalls, 1, "Clicking Resume must call speechSynthesis.resume()");
+  } finally {
+    (globalThis as any).speechSynthesis = origSpeech;
+    (globalThis as any).SpeechSynthesisUtterance = origUtterance;
     (globalThis as any).Image = OrigImage;
   }
 });

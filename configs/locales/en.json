@@ -88,6 +88,8 @@
       "take_photo": "Take photo",
       "choose_from_gallery": "Choose from gallery",
       "play_audio": "Play audio",
+      "pause_audio": "Pause audio",
+      "resume_audio": "Resume audio",
       "screen_another_photo": "Screen another photo",
       "how_this_result_was_made": "How this result was made",
       "back_to_result": "← Back to result",

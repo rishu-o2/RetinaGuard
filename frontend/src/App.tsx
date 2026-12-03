@@ -18,6 +18,8 @@ import {
   Camera,
   Image as ImageIcon,
   Volume2,
+  Pause,
+  Play,
   Phone,
   RefreshCw,
   LogOut,
@@ -100,6 +102,7 @@ export interface ScreeningResponse {
   trace?: AgentTraceItem[];
   audit_hash?: string;
   voice_provider?: string;
+  report_requested_lang?: string;
   facilities?: Facility[];
   is_provisional?: boolean;
   patient_advice?: {
@@ -205,6 +208,80 @@ export function getUrgencyWord(locale: LocaleData | null, rawUrgency: string): s
 const cleanGradeLabel = (label: string): string =>
   label.replace(/\s*\((?:Grade|ग्रेड)\s*\d\)/i, "").trim();
 
+export type AudioPlaybackStatus = "idle" | "loading" | "playing" | "paused";
+
+function AudioControls({
+  locale,
+  audioUrl,
+  audioRef,
+  audioStatus = "idle",
+  onPlayAudio,
+  onAudioStatusChange,
+}: {
+  locale?: LocaleData | null;
+  audioUrl?: string | null;
+  audioRef?: RefObject<HTMLAudioElement>;
+  audioStatus?: AudioPlaybackStatus;
+  onPlayAudio?: () => void;
+  onAudioStatusChange?: (status: AudioPlaybackStatus) => void;
+}) {
+  const label =
+    audioStatus === "playing"
+      ? t(locale ?? null, "ui.buttons.pause_audio") !== "ui.buttons.pause_audio"
+        ? t(locale ?? null, "ui.buttons.pause_audio")
+        : "Pause audio"
+      : audioStatus === "paused"
+      ? t(locale ?? null, "ui.buttons.resume_audio") !== "ui.buttons.resume_audio"
+        ? t(locale ?? null, "ui.buttons.resume_audio")
+        : "Resume audio"
+      : t(locale ?? null, "ui.buttons.play_audio") !== "ui.buttons.play_audio"
+      ? t(locale ?? null, "ui.buttons.play_audio")
+      : "Play audio";
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={onPlayAudio}
+        aria-pressed={audioStatus === "playing"}
+        className="rg-btn-3d inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium cursor-pointer"
+        style={{
+          backgroundColor: TOKENS.primary,
+          color: TOKENS.primaryText,
+          boxShadow: TOKENS.shadows.button3d,
+        }}
+      >
+        {audioStatus === "playing" ? (
+          <Pause className="w-4 h-4" />
+        ) : audioStatus === "paused" ? (
+          <Play className="w-4 h-4" />
+        ) : (
+          <Volume2 className="w-4 h-4" />
+        )}{" "}
+        {label}
+      </button>
+      {audioUrl && (
+        <div className="pt-2">
+          <audio
+            ref={audioRef}
+            controls
+            src={audioUrl}
+            className="w-full h-8"
+            autoPlay
+            onPlay={() => onAudioStatusChange?.("playing")}
+            onPause={(e) => {
+              if (!e.currentTarget.ended) {
+                onAudioStatusChange?.("paused");
+              }
+            }}
+            onEnded={() => onAudioStatusChange?.("idle")}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
 // ─── Status & Result Cards ───────────────────────────────────────────────────
 
 export function UncertainCard({
@@ -215,7 +292,9 @@ export function UncertainCard({
   voiceProviderName = "Browser voice",
   audioUrl,
   audioRef,
+  audioStatus = "idle",
   onPlayAudio,
+  onAudioStatusChange,
   onReset,
   onOpenPipeline,
 }: {
@@ -226,7 +305,9 @@ export function UncertainCard({
   voiceProviderName?: string;
   audioUrl?: string | null;
   audioRef?: RefObject<HTMLAudioElement>;
+  audioStatus?: AudioPlaybackStatus;
   onPlayAudio?: () => void;
+  onAudioStatusChange?: (status: AudioPlaybackStatus) => void;
   onReset?: () => void;
   onOpenPipeline?: () => void;
 }) {
@@ -439,23 +520,14 @@ export function UncertainCard({
           <div className="text-sm italic leading-relaxed" style={{ color: TOKENS.secondary }}>
             "{result.voice_text}"
           </div>
-          <button
-            type="button"
-            onClick={onPlayAudio}
-            className="rg-btn-3d inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium cursor-pointer"
-            style={{
-              backgroundColor: TOKENS.primary,
-              color: TOKENS.primaryText,
-              boxShadow: TOKENS.shadows.button3d,
-            }}
-          >
-            <Volume2 className="w-4 h-4" /> {t(locale, "ui.buttons.play_audio") !== "ui.buttons.play_audio" ? t(locale, "ui.buttons.play_audio") : "Play audio"}
-          </button>
-          {audioUrl && (
-            <div className="pt-2">
-              <audio ref={audioRef} controls src={audioUrl} className="w-full h-8" autoPlay />
-            </div>
-          )}
+          <AudioControls
+            locale={locale}
+            audioUrl={audioUrl}
+            audioRef={audioRef}
+            audioStatus={audioStatus}
+            onPlayAudio={onPlayAudio}
+            onAudioStatusChange={onAudioStatusChange}
+          />
         </div>
       )}
 
@@ -513,7 +585,9 @@ export function ResultCard({
   voiceProviderName = "Browser voice",
   audioUrl,
   audioRef,
+  audioStatus = "idle",
   onPlayAudio,
+  onAudioStatusChange,
   onReset,
   onOpenPipeline,
 }: {
@@ -524,7 +598,9 @@ export function ResultCard({
   voiceProviderName?: string;
   audioUrl?: string | null;
   audioRef?: RefObject<HTMLAudioElement>;
+  audioStatus?: AudioPlaybackStatus;
   onPlayAudio?: () => void;
+  onAudioStatusChange?: (status: AudioPlaybackStatus) => void;
   onReset?: () => void;
   onOpenPipeline?: () => void;
 }) {
@@ -538,7 +614,9 @@ export function ResultCard({
         voiceProviderName={voiceProviderName}
         audioUrl={audioUrl}
         audioRef={audioRef}
+        audioStatus={audioStatus}
         onPlayAudio={onPlayAudio}
+        onAudioStatusChange={onAudioStatusChange}
         onReset={onReset}
         onOpenPipeline={onOpenPipeline}
       />
@@ -813,23 +891,14 @@ export function ResultCard({
         <div className="text-sm italic leading-relaxed" style={{ color: TOKENS.secondary }}>
           "{explanation}"
         </div>
-        <button
-          type="button"
-          onClick={onPlayAudio}
-          className="rg-btn-3d inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium cursor-pointer"
-          style={{
-            backgroundColor: TOKENS.primary,
-            color: TOKENS.primaryText,
-            boxShadow: TOKENS.shadows.button3d,
-          }}
-        >
-          <Volume2 className="w-4 h-4" /> {t(locale, "ui.buttons.play_audio") !== "ui.buttons.play_audio" ? t(locale, "ui.buttons.play_audio") : "Play audio"}
-        </button>
-        {audioUrl && (
-          <div className="pt-2">
-            <audio ref={audioRef} controls src={audioUrl} className="w-full h-8" autoPlay />
-          </div>
-        )}
+        <AudioControls
+          locale={locale}
+          audioUrl={audioUrl}
+          audioRef={audioRef}
+          audioStatus={audioStatus}
+          onPlayAudio={onPlayAudio}
+          onAudioStatusChange={onAudioStatusChange}
+        />
       </div>
 
       {/* Audio Player Indicator */}
@@ -931,6 +1000,7 @@ function AppShell() {
   const [nearestFacility, setNearestFacility] = useState<Facility | null>(null);
   const [voiceProviderName, setVoiceProviderName] = useState<string>("Browser voice");
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [audioStatus, setAudioStatus] = useState<AudioPlaybackStatus>("idle");
 
   const [activeView, setActiveView] = useState<"screener" | "review_list" | "review_detail">("screener");
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
@@ -944,6 +1014,7 @@ function AppShell() {
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const audioAbortRef = useRef<AbortController | null>(null);
   const audioUrlRef = useRef<string | null>(null);
+  const speechUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
 
   const [allowedLocales, setAllowedLocales] = useState<Array<{ code: string; name: string }>>(DEFAULT_LOCALES);
 
@@ -1143,38 +1214,110 @@ function AppShell() {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
+    speechUtteranceRef.current = null;
     if (audioUrlRef.current) {
       URL.revokeObjectURL(audioUrlRef.current);
       audioUrlRef.current = null;
     }
     setAudioUrl(null);
+    setAudioStatus("idle");
+  }, []);
+
+  const speakWithBrowserVoice = useCallback(async (textToSpeak: string, targetLang: string) => {
+    setVoiceProviderName("Browser voice");
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setAudioStatus("idle");
+      return;
+    }
+    const synth = window.speechSynthesis;
+    const hadActiveSpeech = synth.speaking || synth.pending || synth.paused;
+    if (hadActiveSpeech) {
+      synth.cancel();
+      // Yield briefly after cancel() so Chromium does not drop the queued utterance
+      await new Promise((r) => window.setTimeout(r, 60));
+    }
+
+    let voices = synth.getVoices();
+    if (voices.length === 0) {
+      await new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, 300);
+        const onVoices = () => {
+          window.clearTimeout(timer);
+          synth.removeEventListener?.("voiceschanged", onVoices);
+          resolve();
+        };
+        synth.addEventListener?.("voiceschanged", onVoices);
+      });
+      voices = synth.getVoices();
+    }
+
+    const langCode = targetLang.toLowerCase();
+    const bcp47 = langCode === "hi" ? "hi-IN" : `${langCode}-IN`;
+    const matchedVoice =
+      voices.find((v) => v.lang.toLowerCase() === bcp47.toLowerCase()) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(langCode)) ||
+      (langCode === "hi"
+        ? voices.find((v) => v.name.toLowerCase().includes("hindi"))
+        : undefined);
+
+    const utterance = new SpeechSynthesisUtterance(textToSpeak);
+    utterance.lang = bcp47;
+    if (matchedVoice) {
+      utterance.voice = matchedVoice;
+    }
+    utterance.onstart = () => setAudioStatus("playing");
+    utterance.onpause = () => setAudioStatus("paused");
+    utterance.onresume = () => setAudioStatus("playing");
+    utterance.onend = () => {
+      speechUtteranceRef.current = null;
+      setAudioStatus("idle");
+    };
+    utterance.onerror = () => {
+      speechUtteranceRef.current = null;
+      setAudioStatus("idle");
+    };
+    speechUtteranceRef.current = utterance;
+    setAudioStatus("playing");
+    synth.speak(utterance);
   }, []);
 
   const handleAudioPlayback = async () => {
     if (!currentResult) return;
 
-    // If the single <audio> element is already loaded for this result, toggle play/pause cleanly
+    // 1. If the single <audio> element is already loaded for this result, toggle play/pause cleanly
     if (audioPlayerRef.current && audioUrl) {
       if (!audioPlayerRef.current.paused) {
         audioPlayerRef.current.pause();
+        setAudioStatus("paused");
       } else {
         if (audioPlayerRef.current.ended) {
           audioPlayerRef.current.currentTime = 0;
         }
         await audioPlayerRef.current.play().catch(() => { });
+        setAudioStatus("playing");
       }
       return;
     }
 
-    // If browser speechSynthesis fallback is currently speaking, cancel it instead of overlapping
-    if (typeof window !== "undefined" && "speechSynthesis" in window && window.speechSynthesis.speaking) {
-      window.speechSynthesis.cancel();
-      return;
+    // 2. If browser speechSynthesis is currently active or paused, pause or resume in place
+    if (typeof window !== "undefined" && "speechSynthesis" in window && speechUtteranceRef.current) {
+      const synth = window.speechSynthesis;
+      if (synth.paused || audioStatus === "paused") {
+        synth.resume();
+        setAudioStatus("playing");
+        return;
+      }
+      if (synth.speaking || audioStatus === "playing") {
+        synth.pause();
+        setAudioStatus("paused");
+        return;
+      }
     }
 
+    const targetLang = currentResult.report_requested_lang || language || "en";
     const textToSpeak =
       currentResult.voice_text ||
-      (language === "hi"
+      (targetLang === "hi"
         ? "रेटिनागार्ड जांच पूर्ण हुई।"
         : "RetinaGuard screening complete.");
 
@@ -1184,10 +1327,7 @@ function AppShell() {
     }
     const controller = new AbortController();
     audioAbortRef.current = controller;
-
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    setAudioStatus("loading");
 
     try {
       const res = await fetch("/voice", {
@@ -1196,25 +1336,28 @@ function AppShell() {
         signal: controller.signal,
         body: JSON.stringify({
           text: textToSpeak,
-          language: language || "en",
+          language: targetLang,
         }),
       });
 
       if (controller.signal.aborted) return;
 
-      if (res.ok) {
+      const contentType = (res.headers.get("Content-Type") || "").toLowerCase();
+      if (res.ok && !contentType.includes("application/json")) {
         const providerHeader = res.headers.get("X-Voice-Provider");
         if (providerHeader) setVoiceProviderName(providerHeader);
         const blob = await res.blob();
         if (controller.signal.aborted) return;
-        if (audioUrlRef.current) {
-          URL.revokeObjectURL(audioUrlRef.current);
+        if (blob.size > 0) {
+          if (audioUrlRef.current) {
+            URL.revokeObjectURL(audioUrlRef.current);
+          }
+          const url = URL.createObjectURL(blob);
+          audioUrlRef.current = url;
+          setAudioUrl(url);
+          setAudioStatus("playing");
+          return;
         }
-        const url = URL.createObjectURL(blob);
-        audioUrlRef.current = url;
-        // Let the single DOM <audio ref={audioPlayerRef} autoPlay /> play it — do NOT spawn a second new Audio(url)
-        setAudioUrl(url);
-        return;
       }
     } catch (e: any) {
       if (e?.name === "AbortError") return;
@@ -1222,13 +1365,7 @@ function AppShell() {
     }
 
     if (controller.signal.aborted) return;
-    setVoiceProviderName("Browser voice");
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(textToSpeak);
-      utterance.lang = language === "hi" ? "hi-IN" : `${language}-IN`;
-      window.speechSynthesis.speak(utterance);
-    }
+    await speakWithBrowserVoice(textToSpeak, targetLang);
   };
 
   const handleResetScreening = () => {
@@ -1707,7 +1844,9 @@ function AppShell() {
                 voiceProviderName={voiceProviderName}
                 audioUrl={audioUrl}
                 audioRef={audioPlayerRef}
+                audioStatus={audioStatus}
                 onPlayAudio={handleAudioPlayback}
+                onAudioStatusChange={setAudioStatus}
                 onReset={handleResetScreening}
                 onOpenPipeline={() => { window.location.hash = "#pipeline"; }}
               />
