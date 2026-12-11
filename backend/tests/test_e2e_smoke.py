@@ -282,13 +282,14 @@ async def test_e2e_three_image_smoke():
                 voice_resp = await client.post(
                     "/voice",
                     json={"text": voice_text, "language": "en"},
+                    headers=clinician_headers,
                 )
                 assert voice_resp.status_code == 200
                 assert voice_resp.headers["content-type"] == "audio/wav"
                 assert voice_resp.content == mock_wav_bytes
 
         # Step 6: Verify audit chain integrity across all created events
-        audit_resp = await client.get("/screen/audit/verify")
+        audit_resp = await client.get("/screen/audit/verify", headers=clinician_headers)
         assert audit_resp.status_code == 200
         audit_data = audit_resp.json()
         assert audit_data["chain_intact"] is True, f"Audit chain broken: {audit_data}"
@@ -393,7 +394,8 @@ async def test_e2e_voice_tier2_edge_tts_deterministic():
                         json={"text": "Referral to retina specialist recommended within three months.", "language": "en"},
                     )
                     assert resp.status_code == 200
-                    assert resp.headers["content-type"] == "audio/wav"
+                    # Edge-TTS produces MP3, so the endpoint labels it audio/mpeg.
+                    assert resp.headers["content-type"] == "audio/mpeg"
                     assert resp.content == mock_edge_audio
                     assert mock_sarvam.called
                     assert mock_edge.called

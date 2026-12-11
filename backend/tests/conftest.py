@@ -5,6 +5,8 @@ import os
 # Default to allowing anonymous screening and unreviewed demo locales for test suites
 os.environ.setdefault("ALLOW_ANONYMOUS_SCREENING", "true")
 os.environ.setdefault("ALLOW_UNREVIEWED_LOCALES", "true")
+# Test-only signing key; the app refuses to start without one.
+os.environ.setdefault("JWT_SECRET_KEY", "pytest-only-secret-key-not-for-production-use")
 
 import pytest
 from retinaguard.core.consent import ConsentPurpose, DPDPProcessingConsent
@@ -15,6 +17,40 @@ from retinaguard.core.models import (
     ImageMetadata,
     PatientContext,
 )
+
+
+def _real_model_present() -> bool:
+    from retinaguard.services.inference import ONNXInferenceService
+
+    try:
+        return ONNXInferenceService().is_available
+    except Exception:
+        return False
+
+
+_REAL_MODEL_PRESENT = _real_model_present()
+
+
+@pytest.fixture(autouse=True)
+def _endpoint_model_gate_open(monkeypatch):
+    """Let /screen past its 503 model gate when the ONNX file is absent.
+
+    The model weights are not stored in git (nor in CI), so without this every
+    endpoint test would stop at the 503 check. The pipeline itself still runs
+    for real: its vision agent finds no model and falls back to UNCERTAIN.
+    Tests that exercise the 503 path patch ``_get_inference`` themselves, which
+    overrides this fixture. With the real model present, nothing is patched.
+    """
+    if _REAL_MODEL_PRESENT:
+        yield
+        return
+    from unittest.mock import MagicMock
+
+    stub = MagicMock()
+    stub.is_available = True
+    stub.predict.return_value = None
+    monkeypatch.setattr("retinaguard.api.screen._get_inference", lambda: stub)
+    yield
 
 
 @pytest.fixture

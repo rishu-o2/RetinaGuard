@@ -90,6 +90,10 @@ class Screening(Base):
         nullable=False,
         default=ScreeningStatus.PENDING_REVIEW,
     )
+    # User who submitted the screening; NULL for anonymous demo screenings.
+    created_by_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )

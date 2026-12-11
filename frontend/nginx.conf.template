@@ -1,0 +1,37 @@
+# Rendered at container start by the nginx image's envsubst step
+# (/etc/nginx/templates -> /etc/nginx/conf.d). Only variables defined in the
+# environment are substituted, so nginx's own $host, $uri, ... are untouched.
+#   PORT          port nginx listens on            (default 80)
+#   BACKEND_HOST  API host, e.g. Render private hostname (default "backend")
+#   BACKEND_PORT  API port                          (default 8000)
+server {
+    listen ${PORT};
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Fundus photographs are often several MB; nginx's default limit is 1 MB.
+    client_max_body_size 20m;
+
+    # API reverse proxy to the backend service (same origin, so no CORS needed)
+    location ~ ^/(auth|screen|screenings|voice|model|offline|config|referral|health|api)(/|$) {
+        proxy_pass http://${BACKEND_HOST}:${BACKEND_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+
+    # Static asset caching
+    location ~* \.(?:ico|css|js|gif|jpe?g|png|svg|woff2?)$ {
+        expires 30d;
+        add_header Cache-Control "public, max-age=2592000, immutable";
+    }
+
+    # SPA routing fallback
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

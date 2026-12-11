@@ -5,12 +5,11 @@ from __future__ import annotations
 import io
 import json
 import os
-from pathlib import Path
+from contextlib import contextmanager
 from typing import Optional
 from unittest.mock import MagicMock, patch
 
 import numpy as np
-import pytest
 from fastapi.testclient import TestClient
 
 from retinaguard.api.main import app
@@ -18,7 +17,6 @@ from retinaguard.core.models import (
     CameraType,
     EyeSide,
     ICDRGrade,
-    InferenceOutput,
     ReferralDecision,
     ScreeningResult,
     Urgency,
@@ -26,6 +24,21 @@ from retinaguard.core.models import (
 from retinaguard.services.report import ReportService
 
 client = TestClient(app)
+
+
+@contextmanager
+def _as_clinician():
+    """Authenticate requests as a clinician for clinician-only endpoints."""
+    from retinaguard.auth.deps import get_current_user
+    from retinaguard.db.models import User, UserRole
+
+    fake = User(id="test-clinician", email="clin@test.local", hashed_password="x",
+                role=UserRole.CLINICIAN, is_active=True)
+    app.dependency_overrides[get_current_user] = lambda: fake
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
 
 
 # ---------------------------------------------------------------------------
@@ -49,7 +62,8 @@ def _make_synthetic_png(size: int = 400, fundus: bool = True) -> bytes:
         return buf.tobytes()
     except ImportError:
         # Fallback: 1-px white PNG header (enough to test decode path)
-        import struct, zlib
+        import struct
+        import zlib
         def png_chunk(name, data):
             c = struct.pack(">I", len(data)) + name + data
             return c + struct.pack(">I", zlib.crc32(c[4:]) & 0xFFFFFFFF)
@@ -163,16 +177,22 @@ class TestScreenEndpoint:
         """After screening, the chain verification endpoint must report intact."""
         png = _make_synthetic_png(512)
         self._post(png)
-        r = client.get("/screen/audit/verify")
+        with _as_clinician():
+            r = client.get("/screen/audit/verify")
         assert r.status_code == 200
         assert r.json()["chain_intact"] is True
 
     def test_audit_tail_endpoint(self):
-        r = client.get("/screen/audit/tail?n=5")
+        with _as_clinician():
+            r = client.get("/screen/audit/tail?n=5")
         assert r.status_code == 200
         data = r.json()
         assert "entries" in data
         assert isinstance(data["entries"], list)
+
+    def test_audit_endpoints_require_clinician(self):
+        assert client.get("/screen/audit/verify").status_code == 401
+        assert client.get("/screen/audit/tail").status_code == 401
 
     def test_anonymous_screening_forbidden_when_flag_false(self):
         png = _make_synthetic_png(512)
@@ -204,7 +224,8 @@ class TestScreenEndpoint:
         png = _make_synthetic_png(512)
         mock_inf = MagicMock()
         mock_inf.is_available = False
-        tail_before = client.get("/screen/audit/tail?n=1").json()["entries"]
+        with _as_clinician():
+            tail_before = client.get("/screen/audit/tail?n=1").json()["entries"]
         with patch("retinaguard.api.screen._get_inference", return_value=mock_inf):
             with patch.dict(os.environ, {"ALLOW_ANONYMOUS_SCREENING": "true"}):
                 resp = self._post(png)
@@ -213,7 +234,8 @@ class TestScreenEndpoint:
             resp.json()["detail"]
             == "Service unavailable: the AI model could not be loaded. Contact the administrator."
         )
-        tail_after = client.get("/screen/audit/tail?n=1").json()["entries"]
+        with _as_clinician():
+            tail_after = client.get("/screen/audit/tail?n=1").json()["entries"]
         assert tail_after == tail_before
 
 

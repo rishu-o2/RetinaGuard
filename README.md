@@ -273,12 +273,13 @@ Every result card and PDF carries a **"Prototype, not clinically validated"** ba
 | `GET` | `/auth/config` | Frontend flags such as anonymous screening | Public |
 | `POST` | `/auth/users` | Create a clinician or screener | Admin |
 | `POST` | `/screen` (also `/api/v1/screen`) | Run the 5-agent pipeline on an image | Logged in |
-| `GET` | `/screenings` | List screenings (pending review) | Clinician |
-| `GET` | `/screenings/{id}` | Fetch one screening | Clinician |
+| `GET` | `/screenings` | List screenings (pending review) | Clinician (screeners see only their own) |
+| `GET` | `/screenings/{id}` | Fetch one screening | Clinician, or the screener who submitted it |
 | `POST` | `/screenings/{id}/review` | Confirm or override | Clinician |
-| `GET` | `/screenings/{id}/report.pdf` | Download the referral report | Logged in |
-| `POST` | `/voice` | Synthesise spoken advice, or return the browser fallback | Logged in |
-| `GET` | `/screen/audit/verify` | Verify the audit chain | Logged in |
+| `GET` | `/screenings/{id}/report.pdf` | Download the referral report | Clinician, or the screener who submitted it |
+| `POST` | `/voice` | Synthesise spoken advice, or return the browser fallback | Logged in (or anonymous when `ALLOW_ANONYMOUS_SCREENING=true`) |
+| `GET` | `/screen/audit/verify` | Verify the audit chain | Clinician |
+| `GET` | `/screen/audit/tail` | Last N audit entries | Clinician |
 
 Interactive documentation is served by FastAPI at `/docs` when the backend is running. Check the generated OpenAPI page for the exact routes in your build.
 
@@ -301,6 +302,7 @@ More than 170 automated tests run in CI (`.github/workflows/ci.yml`), together w
 ## 🚀 Quick Start
 
 > The authoritative step-by-step guide, including the demo script, is [`docs/RUN_DEMO.md`](docs/RUN_DEMO.md).
+> To deploy on Render, see [`docs/DEPLOY_RENDER.md`](docs/DEPLOY_RENDER.md).
 
 **1. Clone and configure**
 
@@ -314,7 +316,7 @@ Edit `.env` and set strong values (never commit this file):
 
 | Variable | Purpose |
 | :--- | :--- |
-| `JWT_SECRET_KEY` | Signs access tokens |
+| `JWT_SECRET_KEY` | Signs access tokens. Required, at least 32 characters; the API refuses to start without it |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | First admin account, seeded at startup |
 | `DATABASE_URL` | PostgreSQL URL (defaults to a local SQLite file) |
 | `SARVAM_API_KEY` | Optional. Without it, voice falls back to the browser |
