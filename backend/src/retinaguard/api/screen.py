@@ -16,32 +16,28 @@ All outcomes set clinician_review_mandatory = True.
 from __future__ import annotations
 
 import hashlib
-import io
-import os
 from typing import Annotated, Optional
-from uuid import uuid4
 
 import numpy as np
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import JSONResponse
 
 from retinaguard.agents.graph import run_screening_pipeline
-from retinaguard.auth.deps import get_optional_current_user
+from retinaguard.auth.deps import (
+    anonymous_screening_allowed,
+    get_optional_current_user,
+    require_role,
+)
+from retinaguard.core.consent import DPDPProcessingConsent
 from retinaguard.core.logging import get_logger
 from retinaguard.core.models import (
     CameraType,
     DiabetesType,
     EyeSide,
-    ICDRGrade,
     ImageMetadata,
-    InferenceOutput,
     PatientContext,
-    ReferralDecision,
-    ScreeningResult,
-    Urgency,
 )
-from retinaguard.core.consent import DPDPProcessingConsent
-from retinaguard.db.models import User
+from retinaguard.db.models import User, UserRole
 from retinaguard.rules.engine import ClinicalRulesEngine
 from retinaguard.services.audit import AuditLedger
 from retinaguard.services.inference import ONNXInferenceService
@@ -153,8 +149,7 @@ async def screen_image(
     with human-readable rejection reasons.
     """
     # Check authentication requirement
-    allow_anon = os.environ.get("ALLOW_ANONYMOUS_SCREENING", "false").lower() in ("true", "1", "yes")
-    if current_user is None and not allow_anon:
+    if current_user is None and not anonymous_screening_allowed():
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required for screening. Please log in.",
@@ -252,6 +247,7 @@ async def screen_image(
     # ── Persist to Screening Database (as pending review) ─────────────────
     try:
         import json as _json
+
         from retinaguard.db.models import Screening, ScreeningStatus
         from retinaguard.db.session import get_sessionmaker
 
@@ -264,6 +260,7 @@ async def screen_image(
                 model_version=str(getattr(result, "model_version", "v1.0.0")),
                 audit_hash=str(result.audit_hash or ""),
                 status=ScreeningStatus.PENDING_REVIEW,
+                created_by_id=current_user.id if current_user else None,
             )
             db.add(screening_record)
             await db.commit()
@@ -286,7 +283,9 @@ async def screen_image(
     summary="Verify the integrity of the audit chain",
     tags=["audit"],
 )
-def verify_audit_chain() -> dict:
+def verify_audit_chain(
+    _user: User = Depends(require_role(UserRole.CLINICIAN, UserRole.ADMIN)),
+) -> dict:
     """Re-computes and verifies the entire hash chain of the audit ledger.
 
     Returns True if intact; lists any corruption errors if not.
@@ -304,7 +303,10 @@ def verify_audit_chain() -> dict:
     summary="Return the last N audit entries",
     tags=["audit"],
 )
-def audit_tail(n: int = 20) -> dict:
+def audit_tail(
+    n: int = 20,
+    _user: User = Depends(require_role(UserRole.CLINICIAN, UserRole.ADMIN)),
+) -> dict:
     """Return the most recent audit entries (PHI-free: pseudonym IDs + hashes only)."""
     entries = _get_ledger().tail(n=min(n, 100))
     return {

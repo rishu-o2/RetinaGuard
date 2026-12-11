@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import AsyncGenerator
+from typing import Any, AsyncGenerator
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -27,7 +27,7 @@ from retinaguard.api.referral import router as referral_router
 from retinaguard.api.screen import router as screen_router
 from retinaguard.api.screenings import router as screenings_router
 from retinaguard.api.voice import router as voice_router
-from retinaguard.auth.jwt import hash_password
+from retinaguard.auth.jwt import get_jwt_secret, hash_password
 from retinaguard.core.logging import get_logger
 from retinaguard.db.models import User, UserRole
 from retinaguard.db.session import create_all_tables, get_sessionmaker
@@ -114,6 +114,8 @@ def verify_model_artifacts() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Startup and shutdown lifecycle."""
+    # Fail fast: refuse to serve if tokens cannot be signed securely.
+    get_jwt_secret()
     try:
         await create_all_tables()
         await seed_admin_user()

@@ -1330,9 +1330,11 @@ function AppShell() {
     setAudioStatus("loading");
 
     try {
+      const voiceHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) voiceHeaders["Authorization"] = `Bearer ${token}`;
       const res = await fetch("/voice", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: voiceHeaders,
         signal: controller.signal,
         body: JSON.stringify({
           text: textToSpeak,

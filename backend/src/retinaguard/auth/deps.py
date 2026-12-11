@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Callable, Optional
 
 from fastapi import Depends, HTTPException, status
@@ -62,6 +63,34 @@ async def get_optional_current_user(
         return None
     except Exception:
         return None
+
+
+def anonymous_screening_allowed() -> bool:
+    """True only when local-demo anonymous screening is explicitly enabled."""
+    return os.environ.get("ALLOW_ANONYMOUS_SCREENING", "false").lower() in ("true", "1", "yes")
+
+
+async def get_user_or_anonymous_if_allowed(
+    current_user: Optional[User] = Depends(get_optional_current_user),
+) -> Optional[User]:
+    """Require a login unless ALLOW_ANONYMOUS_SCREENING is enabled.
+
+    Used by endpoints that the anonymous demo flow also needs (e.g. voice).
+    """
+    if current_user is None and not anonymous_screening_allowed():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required. Please log in.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return current_user
+
+
+def can_access_screening(user: User, created_by_id: Optional[str]) -> bool:
+    """Clinicians and admins see every screening; screeners only their own."""
+    if user.role in (UserRole.CLINICIAN, UserRole.ADMIN):
+        return True
+    return created_by_id is not None and created_by_id == user.id
 
 
 def require_role(*roles: UserRole) -> Callable[[User], User]:

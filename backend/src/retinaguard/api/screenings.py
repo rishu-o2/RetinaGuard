@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from retinaguard.auth.deps import get_current_user, require_role
+from retinaguard.auth.deps import can_access_screening, get_current_user, require_role
 from retinaguard.db.models import Review, ReviewDecision, Screening, ScreeningStatus, User, UserRole
 from retinaguard.db.session import get_db
 from retinaguard.services.audit import AuditLedger
@@ -46,10 +46,16 @@ async def list_screenings(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role(UserRole.CLINICIAN, UserRole.ADMIN)),
+    current_user: User = Depends(get_current_user),
 ) -> list[ScreeningSummary]:
-    """List screenings in the review queue (clinicians and admins only)."""
+    """List screenings.
+
+    Clinicians and admins see the whole review queue; screeners see only the
+    screenings they submitted themselves.
+    """
     stmt = select(Screening)
+    if current_user.role not in (UserRole.CLINICIAN, UserRole.ADMIN):
+        stmt = stmt.where(Screening.created_by_id == current_user.id)
     if screening_status is not None:
         stmt = stmt.where(Screening.status == screening_status)
     stmt = stmt.order_by(desc(Screening.created_at)).offset(offset).limit(limit)
@@ -92,7 +98,8 @@ async def get_screening(
     stmt = select(Screening).where(Screening.id == screening_id)
     result = await db.execute(stmt)
     screening = result.scalar_one_or_none()
-    if not screening:
+    # 404 (not 403) for other users' screenings so IDs cannot be probed.
+    if not screening or not can_access_screening(current_user, screening.created_by_id):
         raise HTTPException(status_code=404, detail="Screening not found")
 
     try:
@@ -122,7 +129,8 @@ async def review_screening(
     stmt = select(Screening).where(Screening.id == screening_id)
     result = await db.execute(stmt)
     screening = result.scalar_one_or_none()
-    if not screening:
+    # 404 (not 403) for other users' screenings so IDs cannot be probed.
+    if not screening or not can_access_screening(current_user, screening.created_by_id):
         raise HTTPException(status_code=404, detail="Screening not found")
 
     if review_data.decision == ReviewDecision.OVERRIDDEN and review_data.final_grade is None:
@@ -189,7 +197,8 @@ async def download_report_pdf(
     stmt = select(Screening).where(Screening.id == screening_id)
     result = await db.execute(stmt)
     screening = result.scalar_one_or_none()
-    if not screening:
+    # 404 (not 403) for other users' screenings so IDs cannot be probed.
+    if not screening or not can_access_screening(current_user, screening.created_by_id):
         raise HTTPException(status_code=404, detail="Screening not found")
 
     from retinaguard.core.config import is_locale_allowed

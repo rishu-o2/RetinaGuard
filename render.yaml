@@ -1,0 +1,78 @@
+# Render Blueprint for RetinaGuard. See docs/DEPLOY_RENDER.md.
+#
+#   retinaguard-web  nginx serving the React build; proxies API paths to the
+#                    backend over Render's private network (same origin, no CORS)
+#   retinaguard-api  FastAPI backend with a persistent disk for the audit
+#                    ledger and the ONNX model artifacts
+#   retinaguard-db   managed PostgreSQL, reachable only from inside Render
+#
+# All three must share a region for private networking to work.
+
+services:
+  - type: web
+    name: retinaguard-api
+    runtime: docker
+    dockerfilePath: ./docker/Dockerfile.api
+    dockerContext: .
+    # Paid plan required: free services cannot have a disk, a pre-deploy
+    # command, or receive private-network traffic from the frontend.
+    plan: 0.5c-512mb
+    region: singapore
+    healthCheckPath: /health
+    # Apply database migrations before each deploy goes live.
+    preDeployCommand: cd backend && alembic upgrade head
+    disk:
+      name: retinaguard-data
+      # /app/data/audit  -> hash-chained audit ledger
+      # /app/data/models -> retinaguard_dr_v1.onnx + ood_stats_v1.npz (upload once)
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: retinaguard-db
+          property: connectionString
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: RETINAGUARD_ENV
+        value: production
+      - key: ALLOW_ANONYMOUS_SCREENING
+        value: "false"
+      - key: ALLOW_UNREVIEWED_LOCALES
+        value: "false"
+
+  - type: web
+    name: retinaguard-web
+    runtime: docker
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    # Free is enough: free services can send private-network requests.
+    plan: free
+    region: singapore
+    healthCheckPath: /
+    envVars:
+      - key: BACKEND_HOST
+        fromService:
+          type: web
+          name: retinaguard-api
+          property: host
+      - key: BACKEND_PORT
+        value: "8000"
+
+databases:
+  - name: retinaguard-db
+    databaseName: retinaguard
+    user: retinaguard
+    region: singapore
+    postgresMajorVersion: "16"
+    # No plan set: Render's default paid instance. Free Postgres instances
+    # expire, which would destroy screening records.
+    ipAllowList: []  # no access from outside Render

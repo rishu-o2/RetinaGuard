@@ -340,7 +340,8 @@ def test_voice_agent_english_and_hindi_speech():
     state_hi["language_requested"] = "hi"
     out_hi = agent(state_hi)
     assert any(ord(c) > 0x0900 for c in out_hi["voice_text"])
-    assert "रेटिनागार्ड" in out_hi["voice_text"]
+    # Hindi patient advice is brand-free; check the follow-up interval instead.
+    assert "3 महीने" in out_hi["voice_text"]
 
     # Uncertain warning
     state_unc: ScreeningAgentState = {

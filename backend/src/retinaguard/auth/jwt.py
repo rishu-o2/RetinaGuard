@@ -18,13 +18,30 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 ALGORITHM = "HS256"
 DEFAULT_EXPIRE_MINUTES = 60
+MIN_SECRET_LENGTH = 32
+
+
+class JWTSecretNotConfiguredError(RuntimeError):
+    """Raised when JWT_SECRET_KEY is missing or too weak to sign tokens."""
 
 
 def get_jwt_secret() -> str:
-    secret = os.environ.get("JWT_SECRET_KEY")
+    """Return the token signing secret from the environment.
+
+    There is deliberately no built-in fallback: a default secret published in
+    the repository would let anyone mint valid admin tokens.
+    """
+    secret = os.environ.get("JWT_SECRET_KEY", "").strip()
     if not secret:
-        # For development / test fallback
-        secret = "retinaguard-insecure-dev-secret-key-change-in-prod-123456"
+        raise JWTSecretNotConfiguredError(
+            "JWT_SECRET_KEY is not set. Generate one with "
+            "`python -c \"import secrets; print(secrets.token_urlsafe(48))\"` "
+            "and set it in the environment or .env."
+        )
+    if len(secret) < MIN_SECRET_LENGTH:
+        raise JWTSecretNotConfiguredError(
+            f"JWT_SECRET_KEY must be at least {MIN_SECRET_LENGTH} characters long."
+        )
     return secret
 
 

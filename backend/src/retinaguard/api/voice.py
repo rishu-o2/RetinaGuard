@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Response, status
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from retinaguard.auth.deps import get_user_or_anonymous_if_allowed
 from retinaguard.core.logging import get_logger
+from retinaguard.db.models import User
 from retinaguard.services.voice_provider import get_voice_provider
 
 logger = get_logger("retinaguard.api.voice")
@@ -19,7 +23,10 @@ class VoiceRequest(BaseModel):
 
 
 @router.post("", summary="Synthesize voice for screening advice text")
-async def synthesize_voice(request: VoiceRequest) -> Response:
+async def synthesize_voice(
+    request: VoiceRequest,
+    _user: Optional[User] = Depends(get_user_or_anonymous_if_allowed),
+) -> Response:
     """Synthesize clinical advice text into spoken audio.
 
     Uses Sarvam AI if SARVAM_API_KEY is configured.
